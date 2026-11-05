@@ -10,12 +10,12 @@ from wisp.mcp import (
 
 
 class TestDiscoverMCPConfigs:
-    def test_no_config_files(self, tmp_path):
+    def test_no_config_files(self, isolated_wisp_env, tmp_path):
         """Empty workspace yields no configs."""
         configs = discover_mcp_configs(str(tmp_path))
         assert configs == []
 
-    def test_discover_from_wisp_dir(self, tmp_path):
+    def test_discover_from_wisp_dir(self, isolated_wisp_env, tmp_path):
         """Discover config from .wisp/mcp.json in workspace."""
         from wisp.trust import WorkspaceTrustManager
         WorkspaceTrustManager.trust_workspace(str(tmp_path))
@@ -34,7 +34,7 @@ class TestDiscoverMCPConfigs:
         assert configs[0].name == "test-server"
         assert configs[0].command == "python"
 
-    def test_discover_multiple_servers(self, tmp_path):
+    def test_discover_multiple_servers(self, isolated_wisp_env, tmp_path):
         """Discover multiple MCP servers from config."""
         from wisp.trust import WorkspaceTrustManager
         WorkspaceTrustManager.trust_workspace(str(tmp_path))
@@ -84,14 +84,14 @@ class TestDiscoverMCPConfigs:
 
 
 class TestMCPManager:
-    def test_initialization_with_no_configs(self, tmp_path):
+    def test_initialization_with_no_configs(self, isolated_wisp_env, tmp_path):
         """Manager initializes cleanly with no MCP servers."""
         manager = MCPManager(str(tmp_path))
         manager.initialize()
         assert manager.get_all_tools() == []
         assert manager.get_tool_schemas() == []
 
-    def test_get_all_tools_empty(self, tmp_path):
+    def test_get_all_tools_empty(self, isolated_wisp_env, tmp_path):
         """No tools when no servers connected."""
         manager = MCPManager(str(tmp_path))
         assert manager.get_all_tools() == []
