@@ -103,6 +103,7 @@ ROWS: list[tuple[str, str, str, str, str, str]] = [
     ("DockerUnavailable", "wisp/benchmark/adapters/docker_backend.py:35", "RuntimeError",
      "fault", "bench", "—"),
     ("ExportRefused", "wisp/trace/otlp.py:24", "Exception", "fault", "observe", "—"),
+    ("FleetManifestError", "wisp/fleet.py:28", "ValueError", "fault", "cli", "—"),
 
     # ── wisp_net: the network subsystem's own surface. ─────────────────────────────────
     ("AclError", "wisp_net/acl.py:30", "ValueError", "fault", "net", "—"),
