@@ -70,6 +70,7 @@ class ApprovalGate:
         from wisp.core.events import (
             DENIAL_APPROVAL_TIMEOUT,
             DENIAL_CANCELLED,
+            DENIAL_NO_APPROVER,
             DENIAL_POLICY_DENIED,
             DENIAL_USER_DENIED,
         )
@@ -103,7 +104,7 @@ class ApprovalGate:
                     reason=f"approval required for {tool_name or 'tool'} "
                            "but no approval handler is available",
                     risk=risk_for_tool(tool_name),
-                    denial=DENIAL_POLICY_DENIED,
+                    denial=DENIAL_NO_APPROVER,
                 )
             try:
                 approved = await handler(event)
