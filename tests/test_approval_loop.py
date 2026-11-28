@@ -276,3 +276,36 @@ def test_gate_converts_cancel_to_recorded_denial():
     # cannot arise where no prompt happened; the policy reason stands.
     assert allowed is False
     assert reason == "needs review"
+
+
+def test_gate_no_approver_means_no_not_policy_denied():
+    """ADR-0061 R4: 'no approver existed' is not 'the human said no'.
+
+    When REQUIRE_APPROVAL fires but no approval handler is available,
+    check_decision must stamp DENIAL_NO_APPROVER, not DENIAL_POLICY_DENIED,
+    so callers can tell 'nobody could be asked' from a refusal.
+    """
+    from wisp.core.approval_gate import ApprovalGate
+    from wisp.core.events import DENIAL_NO_APPROVER, DENIAL_POLICY_DENIED
+
+    class AllowingPolicy:
+        class Decision:
+            def __init__(self):
+                self.allowed = True
+                self.approval_required = True
+                self.reason = "needs approval"
+
+        def check(self, action, context):
+            return self.Decision()
+
+    async def _go():
+        gate = ApprovalGate(security=AllowingPolicy())
+        return await gate.check_decision(
+            {"name": "write_file", "arguments": {}},
+            {"workspace": "."},
+            approval_handler=None,
+        )
+
+    decision = asyncio.run(_go())
+    assert decision.denial == DENIAL_NO_APPROVER
+    assert decision.denial != DENIAL_POLICY_DENIED
