@@ -109,13 +109,19 @@ def _entropy_findings(text: str) -> list[Finding]:
     found: list[Finding] = []
     placeholder_spans = [(m.start(), m.end()) for m in _PLACEHOLDER_RE.finditer(text)]
     for m in _CANDIDATE.finditer(text):
-        tok = m.group(0)
-        if any(m.start() < pe and ps < m.end() for ps, pe in placeholder_spans):
+        tok, start = m.group(0), m.start()
+        if start and text[start - 1] == "\\" and tok[0] in "nrtbf":
+            # The letter of a `\n`-style escape in JSON-encoded text is not part of the token:
+            # redacting it broke the escape and made the tool result invalid JSON (2026-12-02).
+            tok, start = tok[1:], start + 1
+            if len(tok) < 20:
+                continue
+        if any(start < pe and ps < m.end() for ps, pe in placeholder_spans):
             continue  # already scrubbed; re-detecting the label would break idempotency (S1)
         if _UUID.match(tok) or tok.count("/") >= 2:
             continue
-        ls, le = _line_bounds(text, m.start())
-        before = text[ls:m.start()]
+        ls, le = _line_bounds(text, start)
+        before = text[ls:start]
         if _BENIGN_CONTEXT.search(before):
             continue  # lockfile integrity strings, checksums and digests are high-entropy by design
         has_context = bool(_CONTEXT_WORD.search(before))
@@ -126,7 +132,7 @@ def _entropy_findings(text: str) -> list[Finding]:
             continue
         h = shannon_entropy(tok)
         if h >= (_ENTROPY_CONTEXT if has_context else _ENTROPY_BARE) and (len(tok) >= 20 if has_context else len(tok) >= 24):
-            found.append(Finding("entropy", m.start(), m.end()))
+            found.append(Finding("entropy", start, m.end()))
     return found
 
 
