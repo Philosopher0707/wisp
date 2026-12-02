@@ -145,3 +145,14 @@ def test_k5_a_reply_cut_at_the_token_limit_fails_the_run_and_says_why(home, ws):
     assert proc.returncode != 0
     assert any("token limit" in e["message"] for e in result["errors"]), result["errors"]
 
+# ── K6. Secrets do not reach disk: the command log and the session store hold placeholders ─────
+
+SECRET = "sk-ant-api03-PROBESECRET0123456789abcdefghij"
+
+
+def test_k6_a_secret_in_a_command_and_a_reply_is_not_written_to_disk(home, ws):
+    _run("k6", [("tool", "run_bash", {"command": f"echo {SECRET}"}), ("text", f"the key is {SECRET}")], home, ws)
+    leaks = subprocess.run(["grep", "-rl", "--binary-files=text", "PROBESECRET", str(home), str(ws)],
+                           capture_output=True, text=True).stdout.split()
+    names = [p for p in (*home.rglob("*"), *ws.rglob("*")) if "PROBESECRET" in p.name]
+    assert not leaks and not names, f"secret on disk: {leaks} {names}"

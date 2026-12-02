@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from wisp.auth.secrets import SECRET_PATTERNS
 
@@ -176,3 +177,24 @@ def scrub(text: str, *, entropy: bool = True) -> ScrubResult:
 def high_confidence_kinds(text: str) -> tuple[str, ...]:
     """Sorted, de-duplicated kinds of the findings certain enough to refuse an action on."""
     return tuple(sorted({f.kind for f in find(text, entropy=False) if f.kind not in HIGH_CONFIDENCE_EXCLUDED}))
+
+
+def scrub_value(value: Any, kinds: set[str] | None = None) -> Any:
+    """`scrub` applied to every string inside a JSON-like value (dict, list, tuple), keys left alone.
+
+    Structural on purpose: scrubbing the serialized text could cut through an escape or a closing
+    quote and leave invalid JSON. `kinds` collects the kinds found. Returns the value itself when
+    nothing was found.
+    """
+    found: set[str] = set() if kinds is None else kinds
+    if isinstance(value, str):
+        r = scrub(value)
+        found.update(f.kind for f in r.findings)
+        return r.text
+    if isinstance(value, dict):
+        return {k: scrub_value(v, found) for k, v in value.items()}
+    if isinstance(value, list):
+        return [scrub_value(v, found) for v in value]
+    if isinstance(value, tuple):
+        return tuple(scrub_value(v, found) for v in value)
+    return value

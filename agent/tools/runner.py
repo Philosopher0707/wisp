@@ -54,6 +54,10 @@ def _sanitize(name: str, max_len: int = 40) -> str:
 
 def _write_artifacts(cmd: str, stdout: str, stderr: str, exit_code: int, duration_ms: int,
                      pipeline_note: str = "") -> tuple[Path, Path]:
+    # Secrets never reach disk, not even in the file name (probe 2026-12-02: `echo <key>` wrote
+    # the key into the log body and into `run_echo_echo_<key>…log`).
+    from wisp.core.gates.secrets import scrub
+    cmd, stdout, stderr = scrub(cmd).text, scrub(stdout).text, scrub(stderr).text
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     ts = time.strftime("%Y%m%d_%H%M%S")
     slug = _sanitize(cmd.split()[0] if cmd.strip() else "cmd")

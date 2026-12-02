@@ -10,6 +10,7 @@ import json
 import logging
 from typing import Optional
 
+from wisp.core.gates.secrets import scrub_value
 from wisp.core.session import (
     JOURNAL_ONLY_RECORDS,
     Session,
@@ -39,7 +40,7 @@ class SessionRepository:
                 session_id,
                 event.sequence_num,
                 str(event.event_type),
-                json.dumps(event.payload, default=str),
+                json.dumps(scrub_value(event.payload), default=str),
                 event.timestamp,
             ),
         )
@@ -70,7 +71,7 @@ class SessionRepository:
                         session_id,
                         ev.sequence_num,
                         str(ev.event_type),
-                        json.dumps(ev.payload, default=str),
+                        json.dumps(scrub_value(ev.payload), default=str),
                         ev.timestamp,
                     ),
                 )
