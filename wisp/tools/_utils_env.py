@@ -97,6 +97,16 @@ _NT_MINIMAL_ENV_KEYS: frozenset[str] = frozenset({
 })
 
 
+#: Set on the agent's command environment (`credential_free_env` with a workspace).
+NON_INTERACTIVE_ENV: dict[str, str] = {
+    "PAGER": "cat",
+    "GIT_PAGER": "cat",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_EDITOR": "true",
+    "GCM_INTERACTIVE": "never",
+}
+
+
 def strict_env_enabled() -> bool:
     """True when third-party children must get a minimal environment.
 
@@ -184,5 +194,11 @@ def credential_free_env(env: dict | None = None,
             stripped += 1
             continue
         out[k] = v
+    from wisp.git_safety import strip_from
+    strip_from(out)
+    if workspace is not None:
+        # The agent's commands have no one at the keyboard: a pager, a credential prompt or an
+        # editor would wait until the timeout. Forced, not defaulted: a user's PAGER=less hangs too.
+        out.update(NON_INTERACTIVE_ENV)
     _put_venv_first(out, workspace)
     return out, stripped

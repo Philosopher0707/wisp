@@ -516,6 +516,11 @@ class UnifiedStore:
 
     def save_session(self, session: dict) -> None:
         self._ensure_initialized()
+        # Secrets are not written to the session store: what the model or the user typed is
+        # scrubbed like a tool result already is (probe 2026-12-02 found a key in wisp.db).
+        from wisp.core.gates.secrets import scrub_value
+        session = {**session, **{k: scrub_value(session[k]) for k in ("title", "messages", "compaction_history")
+                                 if k in session}}
         with self._lock:
             data = {
                 "id": session["id"],

@@ -327,7 +327,11 @@ async def guarded_provider_stream(
                         # bytes/timeouts cannot retroactively fail a
                         # completed stream (§10 ordering rule). Markers are
                         # consumed, not forwarded (previous wire behavior:
-                        # markers were never yielded).
+                        # markers were never yielded). The one exception is a marker that says the
+                        # output hit the token limit: the core's truncation check reads it, and
+                        # consuming it left that check unreachable (probe 2026-12-02).
+                        if normalized.get("done_reason") == "length":
+                            yield event
                         break
                     yield event
             finally:

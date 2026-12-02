@@ -1126,6 +1126,10 @@ def main():
     # any `WispConfig` or provider reads the environment. Exported variables win; an absent file
     # is a no-op. The one load site — `tests/test_dotenv_is_read.py` pins it.
     load_user_env()
+    # Before anything runs git: the repository's own fsmonitor, hooks and pager must not run
+    # when Wisp calls git for itself (`wisp.git_safety`).
+    from wisp import git_safety
+    git_safety.install()
     _register_stack_dumper()
     _convert_sigterm_to_interrupt()
     argv = list(sys.argv[1:])

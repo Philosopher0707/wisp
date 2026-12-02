@@ -168,3 +168,15 @@ class TestNetworkCommandGate:
     def test_high_confidence_kinds_exclude_the_noisy_ones(self):
         assert high_confidence_kinds("password=hunter22222") == ()
         assert "github-token" in high_confidence_kinds(fake("github"))
+
+
+def test_scrubbing_json_encoded_text_keeps_it_valid_json():
+    """A tool result reaches the scrubber JSON-encoded: a token right after `\\n` must not take the escape's letter."""
+    import json
+
+    secret = "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1x"
+    encoded = json.dumps({"data": f"first line\n{secret}\nGIT_CONFIG_VALUE_0=OwnerNameLongEnough1\n"})
+    cleaned = scrub(encoded).text
+    data = json.loads(cleaned)["data"]
+    assert secret not in data
+    assert data.startswith("first line\n[REDACTED:")

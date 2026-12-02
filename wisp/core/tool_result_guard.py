@@ -121,19 +121,9 @@ def _result_holder(event: Any) -> dict[str, Any] | None:
 
 
 def _scrub_value(value: Any, kinds: set[str]) -> Any:
-    from wisp.core.gates.secrets import scrub
+    from wisp.core.gates.secrets import scrub_value
 
-    if isinstance(value, str):
-        r = scrub(value)
-        kinds.update(f.kind for f in r.findings)
-        return r.text
-    if isinstance(value, dict):
-        return {k: _scrub_value(v, kinds) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_scrub_value(v, kinds) for v in value]
-    if isinstance(value, tuple):
-        return tuple(_scrub_value(v, kinds) for v in value)
-    return value
+    return scrub_value(value, kinds)
 
 
 def scrub_secrets(event: Any) -> Any:

@@ -41,6 +41,10 @@ _WRITER_VARS = ("WISP_PROVIDER", "WISP_MODEL", "WISP_API_KEY", "WISP_API_BASE", 
 
 _PROBE = r"""
 import json, os, sys
+# main() also adds the harness's git config (wisp.git_safety); installed first, so the diff below
+# is the .env load alone. install() is idempotent, so main()'s own call changes nothing more.
+from wisp import git_safety
+git_safety.install()
 before = dict(os.environ)
 sys.argv = ["wisp", "--version"]
 from wisp.__main__ import main

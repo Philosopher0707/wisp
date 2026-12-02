@@ -29,6 +29,30 @@ DEFAULT_AUDIT_PATH = Path.home() / ".config" / "wisp" / "audit.jsonl"
 _SENSITIVE_KEYS = {"api_key", "token", "password", "secret", "ssh_key", "private_key"}
 
 
+
+def _scrub_text(text: str) -> str:
+    from wisp.core.gates.secrets import scrub
+
+    return scrub(text).text if text else text
+
+
+def _scrub_args_summary(summary: str) -> str:
+    """Secrets out of a new entry before it is hashed into the chain (existing entries are never rewritten).
+
+    Structural when the summary is JSON, so a redaction cannot break its quoting.
+    """
+    if not summary:
+        return summary
+    from wisp.core.gates.secrets import scrub_value
+
+    try:
+        parsed = json.loads(summary)
+    except (ValueError, TypeError):
+        return _scrub_text(summary)
+    kinds: set[str] = set()
+    cleaned = scrub_value(parsed, kinds)
+    return json.dumps(cleaned, default=str) if kinds else summary
+
 class AuditTrail:
     """Append-only tamper-evident audit log (JSONL file).
 
@@ -323,6 +347,7 @@ class ImmutableAuditTrail:
 
         Returns the entry hash.
         """
+        reason, args_summary = _scrub_text(reason), _scrub_args_summary(args_summary)
         conn = self._store._get_conn()
 
         # Get last hash
