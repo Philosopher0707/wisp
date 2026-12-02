@@ -1035,3 +1035,33 @@ default; `core` and `full` stay opt-in through `WISP_TOOL_PROFILE`).
    says why; their assertions are unchanged. Tests of the `core` profile name it explicitly.
 - Evidence: 4 new B7 tests red first; 2,167 engine-driven tests + the profile, doctor and subagent suites green locally.
   `tests/smoke_repl_multi_turn.py` (not collected: not `test_*.py`) fails with SystemExit 1 under every profile: unrelated, recorded.
+
+## Lessons from our other agents, probed on Wisp and applied (2026-12-02)
+
+Search: agent kit lessons, harness paths, .git case, fsmonitor, secrets on disk, token limit truncation, write_file unread, probe.
+
+Owner: "whatever we have learned, implement to wisp". Each lesson in the agent kit's ledger
+(`~/active/tools/agent-kit/knowledge/lessons-applied.md`) was first **probed through the real `wisp --print`**
+with the scripted model, so only real gaps were changed. Map: `docs/harness/kit-lessons-applied.md`.
+
+1. **A case-sensitive guard on a case-insensitive disk is no guard.** `.GIT/config` passed the `.git/config` rule and
+   rewrote the real git config on macOS. `pathsec.is_harness_write_target` now case-folds and covers all of `.git`
+   plus `.wisp`, `.agent` and the run-later files (`.envrc`, `.vscode`, `.claude`, `.husky`, ...).
+2. **The harness's own git runs the repository's programs.** A planted `core.fsmonitor` ran on the host on a plain
+   read+edit turn. `wisp/git_safety.py` sets command-line-level git config (GIT_CONFIG_COUNT) in Wisp's own env at
+   startup, so every call site is covered at once; the agent's bash gets those entries removed again.
+3. **A check nobody can reach is not a check.** `stateless.py` tested `done_reason == "length"`, but the stream guard
+   consumes every terminal marker, so a reply cut at the token limit finished `ok: true`. Found only by driving a
+   stub that sends `finish_reason: length`.
+4. **Redact structurally, not the serialized text.** The entropy scrubber ran over JSON text and took the `n` of `\n`
+   with the token: invalid JSON reached the model. And redacting what the model sees is not redacting what is
+   written: the key was in `.agent/logs` (also in a file name), `wisp.db` session messages and the audit log.
+5. **Denials are documented as final** (prompt rule 6), so a precondition like "read it first" cannot ride a denial
+   status. Tried as a `status: error` in `_execute_tool` (red-first test passed), it broke 9 tests: it ran *after*
+   the approval prompt, and the converge loop rewrites whole files by design. Reverted; owed with that design note.
+- Evidence: `tests/baseline/test_kit_lessons.py` K1, K2, K5, K6 (each red on the code before its fix; K5/K6 halves
+  mutation-checked), `tests/gates/test_secrets.py` JSON-escape test.
+- Already true in Wisp (probed): shell env without secrets, empty reply not "done", `.env` redacted, FIFO refused,
+  change-after-check flagged, unique tool-call ids, output caps.
+- Owed: write_file over an unread file (item 5); R5 nudges once on a repeat but never refuses (12 identical `ls` ran; the iteration budget bounds it);
+  the system prompt says little about the shell (no stdin, pager off, output cap).
