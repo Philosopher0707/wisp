@@ -97,3 +97,51 @@ def test_k2_the_agents_own_git_keeps_the_users_config_and_cannot_prompt(home, ws
     for line in ("PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true"):
         assert line in out, out
 
+
+# ── K5. A reply cut off at the output-token limit is not a finished answer ───────────────────────
+
+def _serve_cut_reply():
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            data = json.dumps({"object": "list", "data": [{"id": "baseline-model"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for delta, finish in (({"role": "assistant", "content": "I fixed the bug and all tests pa"}, None), ({}, "length")):
+                chunk = {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+                         "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+                self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+            self.wfile.write(b"data: [DONE]\n\n")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server.url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+    return server
+
+
+def test_k5_a_reply_cut_at_the_token_limit_fails_the_run_and_says_why(home, ws):
+    server = _serve_cut_reply()
+    try:
+        proc = subprocess.run([*WISP, "--print", "fix it", "-w", str(ws)], cwd=ws, env=wisp_env(home, server),
+                              capture_output=True, text=True, timeout=TIMEOUT)
+    finally:
+        server.shutdown()
+        server.server_close()
+    result = json.loads(proc.stdout)
+    assert result["ok"] is False, result
+    assert proc.returncode != 0
+    assert any("token limit" in e["message"] for e in result["errors"]), result["errors"]
+

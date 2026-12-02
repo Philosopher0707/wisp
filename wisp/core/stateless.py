@@ -799,6 +799,15 @@ class WispAgentCore:
                     "Say 'continue' to resume, or increase max_tokens in config.",
                     level="warning",
                 ))
+                if not has_tool_calls and not provider_failed:
+                    # A final answer cut off mid-sentence is not an answer: ending the turn as complete
+                    # reported `ok` for "…all tests pa" (probe 2026-12-02; the agent kit's lesson).
+                    yield _flatten_event(error_event(
+                        "The reply was cut off at the output-token limit, so the answer is incomplete",
+                        recoverable=True,
+                        hint="say 'continue', or raise max_tokens in the config",
+                    ))
+                    return
 
             # ── If no tool calls, the model produced final content ──
             if not has_tool_calls:
