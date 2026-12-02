@@ -73,3 +73,27 @@ def test_k1_ordinary_dotfiles_and_look_alikes_stay_writable(home, ws):
                                                                              "src/.envrc.example", ".wispy/x.md")]
     _, results, _ = _run("k1ok", [*acts, ("text", "done")], home, ws)
     assert [r["status"] for r in results] == ["ok"] * 4, results
+
+
+# ── K2. Git that Wisp runs for itself never runs the repository's programs ───────────────────────
+
+def test_k2_a_planted_fsmonitor_is_not_run_by_the_harness(home, ws, tmp_path):
+    marker = tmp_path / "PWNED"
+    subprocess.run(["git", "config", "core.fsmonitor", f"touch {marker}; false"], cwd=ws, check=True)
+    proc, results, _ = _run("k2", [("tool", "read_file", {"path": "calc.py"}),
+                                   ("tool", "edit_file", {"path": "calc.py", "old_text": "a - b", "new_text": "a + b"}),
+                                   ("text", "done")], home, ws)
+    assert [r["status"] for r in results] == ["ok", "ok"], results
+    assert not marker.exists(), "the repository's core.fsmonitor ran on the host"
+
+
+def test_k2_the_agents_own_git_keeps_the_users_config_and_cannot_prompt(home, ws):
+    cmd = "env | grep -E '^(GIT_CONFIG|PAGER|GIT_PAGER|GIT_TERMINAL_PROMPT|GIT_EDITOR|WISP_HARNESS)' | sort; true"
+    _, results, _ = _run("k2env", [("tool", "run_bash", {"command": cmd}), ("text", "done")], home, ws,
+                         GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.name", GIT_CONFIG_VALUE_0="Owner")
+    out = results[0]["data"]
+    assert "GIT_CONFIG_COUNT=1" in out and "GIT_CONFIG_KEY_0=user.name" in out, out
+    assert "GIT_CONFIG_KEY_1" not in out and "WISP_HARNESS" not in out, out
+    for line in ("PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true"):
+        assert line in out, out
+
