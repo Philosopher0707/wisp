@@ -66,9 +66,11 @@ def is_protected_path(candidate: str) -> bool:
     """
     if not candidate or not isinstance(candidate, str):
         return False
-    norm = os.path.normpath(candidate).replace("\\", "/")
+    # Case-folded: on macOS and Windows `.GIT/config` IS `.git/config`, and a case-sensitive
+    # match let a write through it (probe 2026-12-02).
+    norm = os.path.normpath(candidate).replace("\\", "/").casefold()
     for fragment in PROTECTED_PATH_FRAGMENTS:
-        marker = fragment.replace("\\", "/")
+        marker = fragment.replace("\\", "/").casefold()
         idx = norm.find(marker)
         while idx >= 0:
             after = norm[idx + len(marker):]
@@ -76,6 +78,43 @@ def is_protected_path(candidate: str) -> bool:
                 return True
             idx = norm.find(marker, idx + 1)
     return False
+
+
+#: Workspace entries the agent's write tools must not change: other programs run or obey them
+#: later, outside any approval (direnv, editors, git hook runners, package managers, other coding
+#: agents), or they are Wisp's own state (`.wisp`, `.agent`). `.git` is refused at any depth and in
+#: full (`HEAD`, `info/attributes` filters and `refs` redirect what git runs, not only `hooks` and
+#: `config`); the others at the workspace root. Same list as the agent kit's HARNESS_PATHS.
+HARNESS_ANY_DEPTH: frozenset[str] = frozenset({".git"})
+HARNESS_ROOT_NAMES: frozenset[str] = frozenset({
+    ".wisp", ".agent", ".envrc", ".vscode", ".idea", ".claude", ".cursor", ".devcontainer", ".husky",
+    "mise.toml", ".mise.toml", ".npmrc", ".yarnrc", ".yarnrc.yml",
+})
+
+
+def is_harness_write_target(candidate: str, root: str | None = None) -> bool:
+    """True when a WRITE to `candidate` must be refused: `is_protected_path`, or a harness entry.
+
+    Reads are not this predicate's business. Names compare case-folded. With `root`, an absolute
+    `candidate` is judged by its part below `root`, so a workspace that itself sits under a
+    `.claude` folder is not refused wholesale; without it, only a relative `candidate`'s first
+    segment is checked against the root-level names.
+    """
+    if is_protected_path(candidate):
+        return True
+    if not candidate or not isinstance(candidate, str):
+        return False
+    norm = os.path.normpath(candidate.replace("\\", "/"))
+    if root and os.path.isabs(norm):
+        real_root = os.path.realpath(root)
+        for base in (real_root, os.path.normpath(root)):
+            if norm == base or norm.startswith(base.rstrip("/") + "/"):
+                norm = os.path.relpath(norm, base)
+                break
+    segments = [s.casefold() for s in norm.split("/") if s not in ("", ".")]
+    if any(s in HARNESS_ANY_DEPTH for s in segments):
+        return True
+    return bool(segments) and not os.path.isabs(norm) and segments[0] in HARNESS_ROOT_NAMES
 
 
 def touches_protected_path(args: Mapping[str, object] | None) -> bool:

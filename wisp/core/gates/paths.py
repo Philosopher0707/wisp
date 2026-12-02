@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from wisp.core.gates.invocations import Invocation
 from wisp.core.gates.shellparse import Redirect, Word
-from wisp.pathsec import is_protected_path, resolve_contained
+from wisp.pathsec import is_harness_write_target, resolve_contained
 
 # Devices that are always safe to write: output sinks, never storage.
 SAFE_DEVICES = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty", "/dev/zero"})
@@ -204,8 +204,9 @@ def check_path(word: Word, cwd: str | None, ctx: PathContext) -> str | None:
         except ValueError as exc:
             last = str(exc)
             continue
-        if is_protected_path(resolved):
-            return f"{word.text!r} is inside a protected directory (hooks, git config)"
+        if is_harness_write_target(resolved, root):
+            return (f"{word.text!r} is inside a protected directory (hooks, git config) or another harness "
+                    f"entry (.git, .wisp, .agent, .envrc, .vscode, .claude, .husky, ...)")
         return None
     return f"{word.text!r} is outside the workspace ({last})" if last else f"{word.text!r} is outside the workspace"
 

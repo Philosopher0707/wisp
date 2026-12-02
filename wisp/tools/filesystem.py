@@ -19,6 +19,7 @@ from wisp.tools._utils import (
     _change_tracker_ctx,
     _get_dependents,
     _is_hook_controlled_path,
+    refuse_harness_write,
 )
 from wisp.tools.errors import ToolError
 
@@ -101,6 +102,7 @@ def tool_write_file(path: str = "", workspace: str = "", content: str = "", file
             f"Hooks are executed with the full process environment and cannot "
             f"be created or modified by agent tools to prevent privilege escalation."
         )
+    refuse_harness_write(path, full_path, workspace)
 
     # Size check (bytes on the wire, not chars)
     byte_len = len(content.encode("utf-8"))
@@ -203,6 +205,7 @@ def tool_edit_file(path: str, workspace: str, old_text: str, new_text: str, file
             f"Hooks are executed with the full process environment and cannot "
             f"be created or modified by agent tools to prevent privilege escalation."
         )
+    refuse_harness_write(path, full_path, workspace)
 
     if not full_path.exists():
         raise ToolError(f"File not found: {path}")
@@ -297,6 +300,7 @@ def tool_edit_file_multi(path: str, workspace: str, edits: list[dict], file_lock
         _validate_string(edit.get("new_text", ""), f"edits[{i}].new_text", _MAX_WRITE_SIZE, allow_empty=True)
 
     full_path = _resolve_path(path, workspace)
+    refuse_harness_write(path, full_path, workspace)
     if not full_path.exists():
         raise ToolError(f"File not found: {path}")
 

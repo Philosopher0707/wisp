@@ -17,7 +17,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Optional
 
-from wisp.pathsec import PROTECTED_PATH_FRAGMENTS, is_protected_path
+from wisp.pathsec import PROTECTED_PATH_FRAGMENTS, is_harness_write_target, is_protected_path
 from wisp.tools.errors import ToolError
 
 logger = logging.getLogger(__name__)
@@ -299,6 +299,16 @@ def _is_hook_controlled_path(path: str) -> bool:
     Delegates to the canonical predicate (`wisp.pathsec.is_protected_path`).
     """
     return is_protected_path(path)
+
+
+def refuse_harness_write(path: str, full_path: Path, workspace: str) -> None:
+    """Raise when a write tool targets a harness entry (`wisp.pathsec.is_harness_write_target`)."""
+    if is_harness_write_target(str(full_path), workspace):
+        raise ToolError(
+            f"Access denied: {path} is part of the harness (.git, .wisp, .agent, or a workspace file that "
+            f"other programs run later, such as .envrc, .vscode, .claude or .husky). Write tools do not "
+            f"change it; use the git command for repository changes, or ask the user to make the change."
+        )
 
 
 def _resolve_path(path: str, workspace: str) -> Path:

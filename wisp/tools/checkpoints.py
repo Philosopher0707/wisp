@@ -173,6 +173,7 @@ def tool_rewind(workspace: str, seq: int = 0, path: str = "",
         _is_hook_controlled_path,
         _resolve_path,
         _safe_write_text,
+        refuse_harness_write,
     )
     from wisp.tools.errors import ToolError
 
@@ -197,6 +198,7 @@ def tool_rewind(workspace: str, seq: int = 0, path: str = "",
     full = _resolve_path(cp.path, workspace)
     if _is_hook_controlled_path(str(full)):
         raise ToolError(f"Access denied: {cp.path} is inside a hook-controlled directory.")
+    refuse_harness_write(cp.path, full, workspace)
 
     # Snapshot pre-restore state first — rewind stays rewindable.
     try:
