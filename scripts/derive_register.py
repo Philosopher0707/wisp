@@ -76,7 +76,6 @@ ROWS: list[tuple[str, str, str, str, str, str]] = [
     ("BoundsError", "wisp/runtime/bounds.py:59", "RuntimeError", "guard", "startup", "—"),
     ("CostError", "wisp/runtime/cost.py:48", "RuntimeError", "guard", "turn", "—"),
     ("UnknownModel", "wisp/runtime/cost.py:54", "CostError", "guard", "turn", "—"),
-    ("FleetManifestError", "wisp/fleet.py:28", "ValueError", "guard", "cli", "—"),
     ("UsageError", "wisp/review/cli.py:28", "Exception", "guard", "cli", "—"),
     ("RulesError", "wisp/review/rules.py:28", "ValueError", "guard", "cli", "—"),
     ("IdempotencyError", "wisp/runtime/idempotency.py:57", "RuntimeError", "guard", "tool", "—"),

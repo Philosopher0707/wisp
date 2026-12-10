@@ -23,7 +23,6 @@ wisp tools --role researcher --mode auto_edit   # what an agent is offered, and 
 | `skill_capture` | a captured skill is not written or not loaded back |
 | `audit_chain` | two writers fork the hash chain (the live log is read-only; a historical break is a warning, never repaired) |
 | `repl_input` | a typed `v` or leading space is swallowed, or readline rewrites history prompt_toolkit owns |
-| `fleet` | the manifest is invalid or a declared repo is gone (drift is a warning) |
 
 Every probe has a mutation test that breaks the invariant in the code under test and expects red. The boot preflight
 stays small on purpose: a probe that cannot finish in 100 ms shows up as a startup warning on every launch.

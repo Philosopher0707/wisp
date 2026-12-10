@@ -985,7 +985,6 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "progress": 'Usage: wisp progress\n\nShow current plan progress.',
     "diagnose": 'Usage: wisp diagnose <file|->\n\nDiagnose an error from a file or stdin.',
     "locks": 'Usage: wisp locks\n\nShow active file locks in the workspace.',
-    "fleet": 'Usage: wisp fleet <status|doctor|workers|ci> [--manifest FILE] [--json] [--strict] [--fetch] [--write MCP_JSON] [--watch SECONDS --timeout SECONDS]\n\nRead-only git status over every repo in wisp.fleet.toml; doctor also lists repos under the scan roots that the manifest omits; workers renders the MCP servers for repos with a worker table (prints, or merges into MCP_JSON with --write); ci reports open-PR and default-branch CI for every GitHub repo (--watch waits until nothing is pending).',
     "changes": 'Usage: wisp changes\n\nShow changes made in this session.',
     "compact": 'Usage: wisp compact <session-id> [keep-n]\n\nCompact a stored session, keeping the last keep-n exchanges (default 6).',
     "swarm": 'Usage: wisp swarm "<goal>" [--roles r1,r2] [-m model] [-w dir] [--max-parallel N]\n\nRun a multi-agent swarm to accomplish a goal.',
@@ -1052,7 +1051,7 @@ _SUBCOMMAND_NAMES = frozenset({
     "completion", "release",
     "git", "plan", "progress", "diagnose",
     "locks", "changes", "compact", "swarm", "agents", "graph",
-    "bench", "converge", "fleet", "judge", "review", "triage",
+    "bench", "converge", "judge", "review", "triage",
 })
 
 
@@ -1373,10 +1372,6 @@ def main():
             from wisp.benchmark.cli import run_bench
             sys.exit(run_bench(rest))
 
-        def _do_fleet():
-            from wisp.fleet import run_fleet
-            sys.exit(run_fleet(rest))
-
         def _do_judge():
             from wisp.judge.cli import run_judge
             sys.exit(run_judge(rest))
@@ -1429,7 +1424,6 @@ def main():
             "graph": _do_graph,
             "bench": _do_bench,
             "converge": _do_converge,
-            "fleet": _do_fleet,
             "judge": _do_judge,
             "review": _do_review,
             "triage": _do_triage,

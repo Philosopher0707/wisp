@@ -306,7 +306,7 @@ class Dispatcher:
                 ctx.emit("  more: /doctor harness (harness invariants) · /doctor deep (sandbox image, runs Docker)")
             if (args or "").strip().lower() in ("harness", "--harness"):
                 # The harness invariants (tool profile, subagent budgets, context fit, skills, audit chain, REPL
-                # input, fleet). Not part of `deep`, which has always meant the Docker sandbox image.
+                # input). Not part of `deep`, which has always meant the Docker sandbox image.
                 from wisp.cli.doctor_harness import format_report, run_harness_checks
 
                 ctx.emit("")

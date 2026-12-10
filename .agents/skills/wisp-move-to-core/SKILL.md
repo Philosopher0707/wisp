@@ -6,7 +6,7 @@ description: Move shared wisp logic into wisp/core with the layering rule, a dif
 # wisp-move-to-core
 
 `wisp/core` must not import cli, repl, transport, server or tui (`tests/test_layer_direction.py`). Shared policy lives in core;
-surfaces (CLI, REPL, subagents, fleet) call it.
+surfaces (CLI, REPL, subagents) call it.
 
 1. Find every consumer: `grep -rn --include='*.py'` the symbol and the constants it uses (a missed consumer breaks collection).
 2. Write the core module with the smallest API, keep behaviour identical, then migrate **one** caller per PR.
