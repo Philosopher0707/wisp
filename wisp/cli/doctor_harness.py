@@ -49,22 +49,31 @@ def _check_tool_profile() -> CheckResult:
         return str(schema.get("function", {}).get("name") or schema.get("name") or "")
 
     profile = parse_profile(get_setting("tool_profile", None))
+    # F6: name where the value comes from — the 2026-12-14 audit found
+    # profile=full live while the code default is core, with the source
+    # (WISP_TOOL_PROFILE in ~/.config/wisp/.env) invisible in this output.
+    try:
+        from wisp.config import setting_source
+
+        source = setting_source("tool_profile")
+    except Exception:
+        source = "unknown"
     by_name = {schema_name(s): s for s in TOOL_SCHEMAS}
     unimplemented = [n for n in CORE_TOOLS if n not in TOOL_IMPLS]
     unschemad = [n for n in CORE_TOOLS if n not in by_name]
     core_tokens = sum(len(json.dumps(by_name[n])) for n in CORE_TOOLS if n in by_name) // 4
     full_tokens = sum(len(json.dumps(s)) for s in TOOL_SCHEMAS) // 4
-    details = {"profile": profile, "core_tools": len(CORE_TOOLS), "core_schema_tokens": core_tokens,
+    details = {"profile": profile, "profile_source": source, "core_tools": len(CORE_TOOLS), "core_schema_tokens": core_tokens,
                "all_builtin_schema_tokens": full_tokens}
     if unimplemented or unschemad:
         return _result(name, commit, t0, CheckStatus.FAIL,
                        f"core tools missing: impl={unimplemented} schema={unschemad}", **details)
     if profile != "core":
         return _result(name, commit, t0, CheckStatus.WARN,
-                       f"profile={profile}: all {len(TOOL_SCHEMAS)} built-ins offered (~{full_tokens} tokens/call "
+                       f"profile={profile} (from {source}): all {len(TOOL_SCHEMAS)} built-ins offered (~{full_tokens} tokens/call "
                        f"vs ~{core_tokens} for core)", **details)
     return _result(name, commit, t0, CheckStatus.OK,
-                   f"core: {len(CORE_TOOLS)} tools, ~{core_tokens} schema tokens/call", **details)
+                   f"core: {len(CORE_TOOLS)} tools, ~{core_tokens} schema tokens/call (from {source})", **details)
 
 
 def _check_subagent_surface() -> CheckResult:

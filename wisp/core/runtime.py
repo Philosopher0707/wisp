@@ -1997,8 +1997,51 @@ class AgentRuntime:
             "placeholder replies inserted so the next request stays valid",
             sid, len(repaired), repaired)
 
+    def _compaction_due(self, session: dict[str, Any], threshold: int) -> bool:
+        """Whether auto-compaction should fire for this session (F6).
+
+        Two triggers, either one sufficient:
+
+        * **Message count** — the long-standing rule, unchanged: more
+          messages than ``threshold`` (``max_messages``, default 50).
+        * **Token estimate** — estimated context usage at or above
+          ``compact_threshold_tokens`` percent of the context window
+          (config ``max_context_tokens``, falling back to this runtime's
+          field). The estimate reuses the same chars-per-token counter the
+          turn-end spend path uses; it is an estimate and says so.
+
+        ``auto_compact=False`` (config) disables both. ``force=True``
+        (``/compact``) bypasses this entirely — the caller asked.
+        """
+        cfg = self.config
+        if cfg is not None and getattr(cfg, "auto_compact", True) is False:
+            return False
+        if len(session["messages"]) > threshold:
+            return True
+        percent = 75
+        window = self.max_context_tokens
+        if cfg is not None:
+            try:
+                percent = int(getattr(cfg, "compact_threshold_tokens", 75) or 75)
+            except (TypeError, ValueError):
+                percent = 75
+            try:
+                window = int(getattr(cfg, "max_context_tokens", 0)
+                             or self.max_context_tokens)
+            except (TypeError, ValueError):
+                window = self.max_context_tokens
+        if window <= 0 or not (0 < percent <= 100):
+            return False
+        from wisp.infra.token_counter import TokenCounter
+
+        counter = TokenCounter(
+            chars_per_token=int(getattr(self, "_chars_per_token", 4) or 4))
+        estimate = sum(counter.count(str(m.get("content", "")))
+                       for m in session["messages"])
+        return estimate >= window * percent / 100.0
+
     async def maybe_compact(self, session: dict[str, Any], max_messages: int | None = None, force: bool = False) -> dict[str, Any] | None:
-        """Compact session if it exceeds max_messages.
+        """Compact session if it exceeds max_messages (or the token trigger).
 
         Uses LLM-powered summarization when compactor is configured,
         falls back to simple truncation otherwise.
@@ -2007,11 +2050,25 @@ class AgentRuntime:
         or None if skipped.
         """
         threshold = max_messages or self.max_messages
-        if not force and len(session["messages"]) <= threshold:
+        if not force and not self._compaction_due(session, threshold):
             return None
 
         old_count = len(session["messages"])
         keep = threshold // 2
+        # `compact_keep_recent` (F6): the operator's kept-window size. It
+        # bounds the *auto* trigger only when it is smaller than the
+        # message-derived half (so a huge session still compacts deeply);
+        # forced `/compact` keeps the newer-half rule below, which a small
+        # explicit keep would otherwise defeat on short sessions.
+        configured_keep = 0
+        if self.config is not None:
+            try:
+                configured_keep = int(
+                    getattr(self.config, "compact_keep_recent", 0) or 0)
+            except (TypeError, ValueError):
+                configured_keep = 0
+        if configured_keep:
+            keep = max(2, min(keep, configured_keep))
         if force:
             # `/compact` on a session shorter than the threshold: keeping `threshold // 2` kept
             # all of it and only added an empty summary ("14 → 15 messages"). Keep the newer half.

@@ -216,8 +216,13 @@
         "run config/doctor/compaction tests; commit"
       ],
       "done_when": "WISP_AUTO_COMPACT=false actually disables; doctor names the profile source",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14: AgentRuntime._compaction_due wires auto_compact (False disables both triggers), compact_threshold_tokens (% of max_context_tokens window, same TokenCounter estimate as spend path) and compact_keep_recent (bounds auto keep, forced /compact keeps newer-half rule); defaults behaviour-identical (75%, keep from 50-msg threshold). config.setting_source() names environment/env-file/config/default (values never returned); doctor tool_profile check shows profile_source + '(from X)' in message — live full explained: WISP_TOOL_PROFILE=full in ~/.config/wisp/.env:13. Red-first: tests/test_config_truth.py — HEAD: 7 failed/2 passed; fixed: 9 passed. Checks: compaction+doctor suites 62 passed; compact/doctor keyword sweep 134 passed, 3 skipped; test_config 27 passed; ruff clean.",
+        "2026-12-14 check passed (1/1)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_compaction_record.py tests/test_compaction_works.py -q -p no:cacheprovider"
       ]

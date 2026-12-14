@@ -645,6 +645,40 @@ def get_setting(key: str, default: Any = None) -> Any:
     return config.get(key, default)
 
 
+def setting_source(key: str) -> str:
+    """Where a setting's effective value comes from (F6): ``"environment"``,
+    ``"env file"``, ``"config"``, or ``"default"``.
+
+    Precedence mirrors resolution exactly: a live ``WISP_<KEY>`` variable
+    first; then the operator env file (``~/.config/wisp/.env``, loaded into
+    the environment at console entry — so "environment" above already
+    covers it when the process started through ``wisp``, and this branch
+    catches library/test processes where the file was never loaded); then
+    ``config.json``; then the caller's default. Names only — values are
+    never returned, so this is safe to print in doctor output.
+    """
+    env_key = f"WISP_{key.upper()}"
+    if env_key in os.environ:
+        return "environment"
+    try:
+        from wisp.user_env import user_env_path
+
+        env_path = user_env_path()
+        if env_path.exists():
+            for raw in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                name, sep, _ = raw.partition("=")
+                if sep and name.strip() == env_key:
+                    return "env file"
+    except Exception:
+        pass
+    try:
+        if key in load_config():
+            return "config"
+    except Exception:
+        pass
+    return "default"
+
+
 def safe_getcwd() -> str:
     """``os.getcwd()`` that never raises.
 
