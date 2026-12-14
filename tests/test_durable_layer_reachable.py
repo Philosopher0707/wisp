@@ -451,9 +451,12 @@ class TestSessionApply:
     def test_tool_call_is_recorded_in_the_audit_trail(self):
         s = Session(session_id="a")
         s.apply(SessionEvent.tool_call_event(1, "read_file", {"path": "x.py"}))
+        # F3: the record now also carries tool_call_id ("" for events journaled
+        # without one — backward compat). The audit-trail fields are unchanged.
         assert s.tool_calls == [{
             "name": "read_file", "arguments": {"path": "x.py"},
             "sequence_num": 1, "timestamp": s.tool_calls[0]["timestamp"],
+            "tool_call_id": "",
         }]
 
     def test_tool_call_does_not_corrupt_the_message_transcript(self):

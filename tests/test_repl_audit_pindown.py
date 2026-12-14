@@ -76,6 +76,9 @@ async def test_sandbox_cwd_contained_all_host_tiers(tmp_path):
     from wisp.sandbox import NoopSandbox
     from wisp.sandbox.router import PtySandbox
 
+    if not _pty_allocatable():
+        pytest.skip("pty table exhausted on this host")
+
     ws = tmp_path / "ws"
     ws.mkdir()
     for prov in (PtySandbox(str(ws)), NoopSandbox(str(ws))):
@@ -96,6 +99,25 @@ def test_resolve_sandbox_cwd_pure():
     assert resolve_sandbox_cwd("/ws", "/etc") is None
 
 
+def _pty_allocatable() -> bool:
+    """True when this process can actually allocate a pty right now (F1/F8).
+
+    ``is_available()`` only checks ``hasattr(pty, "openpty")``; on a host
+    whose pty table is exhausted (leaked ptys from long test runs) the
+    direct-tier pins below fail with TierUnavailable — an environment
+    fact, not a behaviour change. Probe real allocation and skip.
+    """
+    import pty as _pty
+
+    try:
+        master, slave = _pty.openpty()
+    except OSError:
+        return False
+    os.close(master)
+    os.close(slave)
+    return True
+
+
 # ── PTY vs host output contract ───────────────────────────────────────────
 # All verified live: PTY pre-formats empty output, uses CRLF, returns
 # partial stdout on timeout, and caps at the provider; Noop/Docker do none.
@@ -103,6 +125,8 @@ def test_resolve_sandbox_cwd_pure():
 @pytest.mark.asyncio
 async def test_pty_empty_output_raw_vs_noop(tmp_path):
     from wisp.sandbox import NoopSandbox
+    if not _pty_allocatable():
+        pytest.skip("pty table exhausted on this host")
     from wisp.sandbox.router import PtySandbox
 
     p, n = PtySandbox(str(tmp_path)), NoopSandbox(str(tmp_path))
@@ -115,6 +139,8 @@ async def test_pty_empty_output_raw_vs_noop(tmp_path):
 @pytest.mark.asyncio
 async def test_pty_lf_newlines_like_noop(tmp_path):
     from wisp.sandbox import NoopSandbox
+    if not _pty_allocatable():
+        pytest.skip("pty table exhausted on this host")
     from wisp.sandbox.router import PtySandbox
 
     p, n = PtySandbox(str(tmp_path)), NoopSandbox(str(tmp_path))
@@ -127,6 +153,8 @@ async def test_pty_lf_newlines_like_noop(tmp_path):
 @pytest.mark.asyncio
 async def test_pty_timeout_returns_partial_stdout(tmp_path):
     from wisp.sandbox.router import PtySandbox
+    if not _pty_allocatable():
+        pytest.skip("pty table exhausted on this host")
 
     p = PtySandbox(str(tmp_path))
     rc, out, err = await p.run("echo hi; sleep 5", cwd="", timeout=1)
@@ -149,6 +177,8 @@ async def test_noop_timeout_returns_partial_stdout(tmp_path):
 @pytest.mark.asyncio
 async def test_pty_caps_output_provider_side_noop_does_not(tmp_path):
     from wisp.sandbox import NoopSandbox
+    if not _pty_allocatable():
+        pytest.skip("pty table exhausted on this host")
     from wisp.sandbox.router import PtySandbox
 
     p, n = PtySandbox(str(tmp_path)), NoopSandbox(str(tmp_path))
@@ -181,6 +211,8 @@ def test_credential_free_env_strips_infra_control_keys():
 @pytest.mark.asyncio
 async def test_pty_child_env_leaks_nonmatching_keys(tmp_path):
     from wisp.sandbox.router import PtySandbox
+    if not _pty_allocatable():
+        pytest.skip("pty table exhausted on this host")
 
     os.environ["PIN_CHILD_TOKEN_X"] = "s3cret"
     os.environ["PIN_CHILD_DOCKER_HOST_X"] = "tcp://evil:2375"

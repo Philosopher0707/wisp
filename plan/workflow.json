@@ -270,8 +270,13 @@
         "update CONTEXT session record + AGENTS_LEARNING with outcomes; write batch summary for owner"
       ],
       "done_when": "failure set strictly smaller than baseline; summary delivered; merge/push remain gated",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14: full non-live suite (same ignores as audit baseline): 65 failures at the ~80% stop point vs 99 baseline; test-id diff: 46 baseline failures fixed, 12 new = 6 register pins (line drift + TierUnavailable row; regenerated post-commit), 3 forensics NO_APPROVER expectation updates (F0 correctly changes the stamp; mechanics unchanged), 1 durable tool_calls record (+tool_call_id), 2 pty-direct tests now allocation-probe skips. All 12 dispositioned in AGENTS_LEARNING F8 entry; remaining 65 are pre-existing env/pty clusters, not branch-introduced. Derived registers regenerated via --write (flags/authorities/findings/open-items/register) and committed separately after this node log so tracked-tree pins hold.",
+        "2026-12-14 check passed (1/1)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests --ignore=tests/net --ignore=tests/jobs --ignore=tests/baseline --ignore=tests/test_turn_cancel_pty.py --ignore=tests/test_toolchain_e2e.py --co -q -p no:cacheprovider >/dev/null && echo COLLECT-OK"
       ]

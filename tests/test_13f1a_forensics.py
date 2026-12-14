@@ -1,4 +1,11 @@
-"""PHASE 13F.1-A — repeated policy-denial loop forensics (AUDIT ONLY).
+"""PHASE 13F.1-A — repeated policy-denial loop forensics.
+
+DENIAL STAMP NOTE (2026-12-14, F0 salvage of 6c0e302): a REQUIRE_APPROVAL tool
+refused because NO approver exists now stamps NO_APPROVER (ADR-0061 R4), not
+POLICY_DENIED — "nobody could be asked" is not "the human said no". The A1/A3/A6
+witnesses below run run_bash with no approval handler, so their expected status
+is NO_APPROVER; the loop mechanics they pin (one denial per generation, distinct
+ids, history pairing) are unchanged.
 
 No production code is modified by this file. Deterministic mocks prove
 the control-loop mechanics behind the live run_bash ×6 POLICY_DENIED
@@ -59,7 +66,7 @@ def _parse_result(r):
 
 @pytest.mark.asyncio
 async def test_a1_each_denial_follows_its_own_generation(tmp_path):
-    """Provider proposes run_bash every round: denials == generations,
+    """Provider proposes run_bash every round: refusals == generations,
     each with a distinct ID; no host/provider reissue in between."""
     provider = MockProvider(
         responses=["", "", "", "", "giving up"],
@@ -71,7 +78,7 @@ async def test_a1_each_denial_follows_its_own_generation(tmp_path):
     events = [e async for e in rt.run_turn(session, prompt="go")]
     denied = [r for r in _tool_results(events)
               if isinstance(_parse_result(r), dict)
-              and _parse_result(r).get("status") == "POLICY_DENIED"]
+              and _parse_result(r).get("status") == "NO_APPROVER"]  # F0: no approver exists (ADR-0061 R4)
     assert len(denied) == 4  # one denial per generation, no more, no fewer
     ids = [r.get("tool_call_id") for r in denied]
     assert len(set(ids)) == 4 and all(ids)  # distinct, non-empty
@@ -105,7 +112,7 @@ async def test_a2_loop_terminates_at_max_iterations(tmp_path):
 async def test_a3_policy_precedes_schema_validation(tmp_path):
     """Ordering proof, 13-J1 order: a structurally INVALID prohibited
     call yields SCHEMA_INVALID (validation runs before policy/approval),
-    while a structurally VALID prohibited call still yields POLICY_DENIED.
+    while a structurally VALID approval-gated call with no approver yields NO_APPROVER.
     Renamed intent: schema precedes policy; policy layer intact and
     distinguishable. (Pre-J1 name asserted the old order.)"""
     provider = MockProvider(
@@ -128,7 +135,7 @@ async def test_a3_policy_precedes_schema_validation(tmp_path):
     assert isinstance(second, dict) and second.get("status") == "SCHEMA_INVALID"
     assert "Failed validating" in json.dumps(second) or "Schema" in json.dumps(second)
     third = _parse_result(results[2])
-    assert third.get("status") == "POLICY_DENIED"
+    assert third.get("status") == "NO_APPROVER"  # F0: valid call, no approver (not a policy denial)
     ids = [r.get("tool_call_id") for r in results]
     assert len(set(ids)) == 3  # distinct generations, distinct IDs
 
@@ -192,7 +199,7 @@ async def test_a6_history_distinguishes_each_denial(tmp_path):
     assert len(tools) == 2
     for t in tools:
         parsed = json.loads(t["content"])
-        assert parsed["status"] == "POLICY_DENIED"
+        assert parsed["status"] == "NO_APPROVER"  # F0 (ADR-0061 R4)
         assert parsed["authorized"] is False and parsed["executed"] is False
         assert parsed["retryable"] is False
     assistants = [m for m in session["messages"] if m.get("tool_calls")]

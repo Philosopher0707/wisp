@@ -37,35 +37,35 @@ ROWS: list[tuple[str, str, str, str, str, str, str, str]] = [
     ("durable_runs", "WISP_DURABLE_RUNS", "ON", "`wisp/composition.py:348`",
      "persist a durable `RunRecord` per turn and give `BackgroundAgentManager` its SQLite store",
      "—", "ADR-0002", "—"),
-    ("session_event_fidelity", "WISP_SESSION_EVENT_FIDELITY", "ON", "`wisp/core/runtime.py:658`",
+    ("session_event_fidelity", "WISP_SESSION_EVENT_FIDELITY", "ON", "`wisp/core/runtime.py:674`",
      "journal `assistant_message` / `tool_call` / `tool_result` so replay can reconstruct a turn",
      "—", "ADR-0002", "—"),
     ("turn_spans", "WISP_TURN_SPANS", "ON",
-     "`wisp/composition.py:368`, `wisp/core/runtime.py:1449`",
+     "`wisp/composition.py:368`, `wisp/core/runtime.py:1465`",
      "emit a trace span per turn and per tool call", "—", "ADR-0002", "—"),
 
     # ── P1–P4 ───────────────────────────────────────────────────────────────
-    ("turn_journal", "WISP_TURN_JOURNAL", "ON", "`wisp/core/runtime.py:660`",
+    ("turn_journal", "WISP_TURN_JOURNAL", "ON", "`wisp/core/runtime.py:676`",
      "journal each tool exchange the moment it closes, so a crash mid-turn keeps it",
      "—", "ADR-0010", "—"),
-    ("proposal_boundary", "WISP_PROPOSAL_BOUNDARY", "ON", "`wisp/core/runtime.py:667`",
+    ("proposal_boundary", "WISP_PROPOSAL_BOUNDARY", "ON", "`wisp/core/runtime.py:683`",
      "record a `ToolRequest` proposal and a `ToolResult` outcome for every call, rejections included",
      "—", "ADR-0011", "tests/test_proposal_boundary_records.py"),
-    ("record_verdict", "WISP_RECORD_VERDICT", "OFF", "`wisp/core/runtime.py:673`",
+    ("record_verdict", "WISP_RECORD_VERDICT", "OFF", "`wisp/core/runtime.py:689`",
      "record a completion verdict (PASS/FAIL/INCONCLUSIVE) at turn end — **records only**",
      "—", "ADR-0016", "tests/test_verdict_layer_recorded.py"),
-    ("task_graph", "WISP_TASK_GRAPH", "OFF", "`wisp/core/runtime.py:680`",
+    ("task_graph", "WISP_TASK_GRAPH", "OFF", "`wisp/core/runtime.py:696`",
      "materialize each turn as a task graph of `AGENT` nodes, recorded as `TASK_GRAPH` + `NODE_TRANSITION`",
      "—", "ADR-0019", "tests/test_task_graph_materialization.py"),
 
     # ── The POST-M13 completion and recovery flags ──────────────────────────
-    ("recovery_ladder", "WISP_RECOVERY_LADDER", "OFF", "`wisp/core/runtime.py:689`",
+    ("recovery_ladder", "WISP_RECOVERY_LADDER", "OFF", "`wisp/core/runtime.py:705`",
      "consult the recovery ladder at the turn boundary and journal the rung it chooses",
      "—", "ADR-0035", "tests/test_recovery_ladder.py"),
-    ("goal_state", "WISP_GOAL_STATE", "OFF", "`wisp/core/runtime.py:698`",
+    ("goal_state", "WISP_GOAL_STATE", "OFF", "`wisp/core/runtime.py:714`",
      "derive and record the goal state as a journal-only `GOAL_STATE` record — **records only**",
      "—", "ADR-0035", "tests/test_acceptance_verdict.py"),
-    ("stagnation_gate", "WISP_STAGNATION_GATE", "OFF", "`wisp/core/runtime.py:740`",
+    ("stagnation_gate", "WISP_STAGNATION_GATE", "OFF", "`wisp/core/runtime.py:756`",
      "let the stagnation predicate withhold `done` for a bounded number of replan interventions",
      "graph_oscillation_guard (the two are the **recording** and **enforcing** levels of one concern)",
      "ADR-0036", "tests/reliability/test_post_m13_stagnation_gate_validation.py"),
@@ -74,10 +74,10 @@ ROWS: list[tuple[str, str, str, str, str, str, str, str]] = [
      "—", "ADR-0034", "tests/test_stagnation_detection.py"),
 
     # ── The criteria and gate chain ─────────────────────────────────────────
-    ("turn_criteria_source", "WISP_TURN_CRITERIA_SOURCE", "OFF", "`wisp/core/runtime.py:716`",
+    ("turn_criteria_source", "WISP_TURN_CRITERIA_SOURCE", "OFF", "`wisp/core/runtime.py:732`",
      "let the turn path's required-criteria set carry the objective's declared criteria",
      "—", "ADR-0053", "tests/reliability/test_criteria_source_on_turn_path.py"),
-    ("acceptance_gate", "WISP_ACCEPTANCE_GATE", "OFF", "`wisp/core/runtime.py:731`",
+    ("acceptance_gate", "WISP_ACCEPTANCE_GATE", "OFF", "`wisp/core/runtime.py:747`",
      "withhold `done` at the engine's pre-`done` gate when the declared criteria are unsatisfied",
      "**turn_criteria_source** — with the source off there are no declared criteria in the set",
      "ADR-0054", "tests/reliability/test_acceptance_gate_enablement.py"),
@@ -115,8 +115,9 @@ ROWS: list[tuple[str, str, str, str, str, str, str, str]] = [
      "minimal rendering — no boxes, flat output", "—", "—", "—"),
     ("env_context", "WISP_ENV_CONTEXT", "ON", "—",
      "inject live environment facts into the system prompt", "—", "—", "—"),
-    ("auto_compact", "WISP_AUTO_COMPACT", "ON", "—",
-     "automatically compact sessions when they grow too long", "—", "—", "—"),
+    ("auto_compact", "WISP_AUTO_COMPACT", "ON", "`wisp/core/runtime.py:2016`",
+     "automatically compact sessions when they grow too long — the opt-out half of the trigger in `AgentRuntime._compaction_due` (F6); the token half is `compact_threshold_tokens`",
+     "—", "—", "tests/test_config_truth.py"),
     ("autonomous", "WISP_AUTONOMOUS", "OFF", "—",
      "fully autonomous mode — auto-approves safe writes/bash without human prompts", "—", "—", "—"),
 ]
@@ -301,7 +302,7 @@ def render() -> str:
     A("   apply to them, and a test double cannot opt out by setting an attribute.")
     A("2. **`verification_loop` has two consumption sites on the turn path**")
     A("   (`wisp/core/stateless.py:546` and `:1468`) and `turn_spans` has two")
-    A("   (`wisp/composition.py:368`, `wisp/core/runtime.py:1449`). ADR-0002 says *\"read at the")
+    A("   (`wisp/composition.py:368`, `wisp/core/runtime.py:1465`). ADR-0002 says *\"read at the")
     A("   consumption site\"* — **plural sites are consistent with the rule**, so this is")
     A("   recorded as a fact rather than a violation. It is worth stating because the brief for")
     A("   this mission paraphrases the rule as *\"read once, at the composition point\"*, which")
@@ -360,8 +361,8 @@ def render() -> str:
     A("  fields** (§(a) departure 1). The brief's list is a hypothesis, and five of its nineteen")
     A("  names do not resolve. **Decided by ADR-0062 R5:** the two are **wrong names** — not aliases,")
     A("  not deprecated names — and no alias is added.")
-    A("- **Eight switches carry `—` in `read_at`.** `auto_approve`, `capability_filtering`,")
-    A("  `show_thinking`, `show_tool_output`, `compact_mode`, `env_context`, `auto_compact` and")
+    A("- **Seven switches carry `—` in `read_at`.** `auto_approve`, `capability_filtering`,")
+    A("  `show_thinking`, `show_tool_output`, `compact_mode`, `env_context` and")
     A("  `autonomous` are read by the transports, the renderer and the prompt assembler — surfaces")
     A("  outside this deliverable's subject — and their exact lines were not traced. `—` states")
     A("  that the location is **not pinned**, rather than naming a module this page cannot verify.")

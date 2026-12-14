@@ -12,7 +12,7 @@
 > ADR superseding one it cites **refuses the derivation**. §5 is this page's own findings record —
 > **append-only**, emitted unchanged (ADR-0062 R8).
 >
-> Generated 2026-10-14 at `427d7c9` · covers **ADR-0001 … ADR-0076** · supersession chains in §1.1–1.6.
+> Generated 2026-10-14 at `ccdcf1a` · covers **ADR-0001 … ADR-0076** · supersession chains in §1.1–1.6.
 > The commit, the date and the range are **read from `git` and the ADR log**, not written (F97).
 >
 > **Sibling registers:** `CURRENT_FINDINGS.md`, `CURRENT_OPEN_ITEMS.md`, `CURRENT_FLAGS.md` — all
@@ -34,7 +34,7 @@ provider terminal → stream state → turn predicate → acceptance verdict
 
 | | |
 |---|---|
-| **Current owner** | `goal.terminal_outcome_from_evidence` (`wisp/core/goal.py:132`); `turn_succeeded` is a **projection** of it, computed once per turn (`wisp/core/runtime.py:1004`) |
+| **Current owner** | `goal.terminal_outcome_from_evidence` (`wisp/core/goal.py:132`); `turn_succeeded` is a **projection** of it, computed once per turn (`wisp/core/runtime.py:1021`) |
 | **Cannot decide** | goal state · recovery · verification |
 | **Current ADRs** | **ADR-0035** §Decision 2 (turn level remains terminal evidence) → **ADR-0044** R1/R2 (the *only* implementation; the flag is a projection) → **ADR-0047** R2 (no longer an arbitration input; still recorded) |
 | **Durable record fields** | `terminal_outcome`, `turn_succeeded` — the goal-state record (`wisp/core/runtime.py:1347`, `wisp/core/runtime.py:1362`); `terminal_outcome`, `turn_succeeded` — the attempt journal line `{"kind":"attempt"}` (`wisp/core/convergence.py:1332`) |

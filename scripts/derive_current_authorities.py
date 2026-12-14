@@ -49,7 +49,7 @@ PIN_WINDOW = 2
 AUTHORITIES: list[tuple[str, str, str, str, str]] = [
     ("1.1 turn predicate",
      "`goal.terminal_outcome_from_evidence` (`wisp/core/goal.py:132`); `turn_succeeded` is a "
-     "**projection** of it, computed once per turn (`wisp/core/runtime.py:1004`)",
+     "**projection** of it, computed once per turn (`wisp/core/runtime.py:1021`)",
      "goal state · recovery · verification",
      "**ADR-0035** §Decision 2 (turn level remains terminal evidence) → **ADR-0044** R1/R2 (the "
      "*only* implementation; the flag is a projection) → **ADR-0047** R2 (no longer an "
