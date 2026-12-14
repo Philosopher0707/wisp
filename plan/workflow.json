@@ -192,8 +192,13 @@
         "run multi_agent tests; commit"
       ],
       "done_when": "degrade visible in result; existing subagent tests green",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14: _resolve_worktree now returns (path, degraded_reason); reason non-empty only when isolation was requested-but-unavailable (non-git permanent memo, transient git failure); role-gated/default unisolated returns ''. run() tail stamps result.isolation_degraded/isolation_note + appends [ISOLATION DEGRADED] note to output. SubagentResult gains both fields. Existing _resolve_worktree test doubles updated to tuple contract (orchestrator/spend/stream_silence/dag_cancel) with strengthened asserts (reason present/absent). Red-first: tests/test_subagent_isolation_degraded.py — HEAD: ImportError (feature absent); fixed: 4 passed. Checks: orchestrator+spend+fanout+stream_silence+dag 164 passed; ruff clean.",
+        "2026-12-14 check passed (1/1)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/ -q -k subagent -p no:cacheprovider --ignore=tests/net -x --co -q >/dev/null && ~/.venvs/wisp/bin/python -m pytest tests/test_fanout_resilience.py -q -p no:cacheprovider"
       ]

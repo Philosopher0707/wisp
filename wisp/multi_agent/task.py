@@ -251,6 +251,12 @@ class SubagentResult:
     patch_applied: bool = False
     """Whether the worktree patch was successfully applied to the parent workspace."""
 
+    isolation_degraded: bool = False
+    """True when worktree isolation was requested but unavailable, so the child ran in the shared workspace (F5)."""
+
+    isolation_note: str = ""
+    """Why isolation degraded (empty unless ``isolation_degraded``)."""
+
     # ── Audit trail ──
     messages: list[dict] = field(default_factory=list)
     """Full conversation history for replay / debugging."""

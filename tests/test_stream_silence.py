@@ -270,7 +270,7 @@ def _run_child(tmp_path, monkeypatch, core_cls, provider):
     with patch("wisp.core.engine.WispAgentCore", core_cls), \
          patch("wisp.providers.factory.ProviderFactory.from_config", return_value=provider), \
          patch("wisp.tools.context.get_turn_deadline", return_value=None), \
-         patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+         patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
          patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
         return asyncio.run(o.run(contract))
 

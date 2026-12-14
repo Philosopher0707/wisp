@@ -169,7 +169,7 @@ class TestTheGlobalCeilingIsReached:
         async def go():
             with patch("wisp.core.engine.WispAgentCore", Heavy), \
                  patch("wisp.tools.context.get_turn_deadline", return_value=None), \
-                 patch.object(orch, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+                 patch.object(orch, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
                  patch.object(orch, "_fire_subagent_hook", new=AsyncMock()):
                 first = await orch.run(SubagentContract(name="first", task="a", worktree_isolated=False))
                 second = await orch.run(SubagentContract(name="second", task="b", worktree_isolated=False))

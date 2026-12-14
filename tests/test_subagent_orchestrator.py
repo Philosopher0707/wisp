@@ -1463,8 +1463,9 @@ class TestWorktreeFallbackNoise:
 
         with caplog.at_level(logging.DEBUG, logger="wisp.multi_agent.subagent_orchestrator"):
             for _ in range(5):
-                path = asyncio.run(orchestrator._resolve_worktree(self._contract()))
+                path, reason = asyncio.run(orchestrator._resolve_worktree(self._contract()))
                 assert path is None, "non-git workspace must fall back to shared"
+                assert reason, "requested-but-lost isolation must report its reason (F5)"
 
         warnings = [
             r for r in caplog.records
@@ -1491,8 +1492,8 @@ class TestWorktreeFallbackNoise:
         orchestrator._worktree_mgr = spy
 
         for _ in range(4):
-            path = asyncio.run(orchestrator._resolve_worktree(self._contract()))
-            assert path is None
+            path, reason = asyncio.run(orchestrator._resolve_worktree(self._contract()))
+            assert path is None and reason
 
         assert spy.create.call_count == 1, (
             "permanent failure must be memoized — later children skip create()"
@@ -1507,8 +1508,8 @@ class TestWorktreeFallbackNoise:
 
 
         for _ in range(3):
-            path = asyncio.run(orchestrator._resolve_worktree(self._contract()))
-            assert path is None
+            path, reason = asyncio.run(orchestrator._resolve_worktree(self._contract()))
+            assert path is None and reason
 
         assert spy.create.call_count == 3, "transient failures keep retrying"
         # The warn-once flag is set; a fresh warning would be spam.
@@ -1525,9 +1526,9 @@ class TestWorktreeFallbackNoise:
         orchestrator._worktree_mgr = spy
 
         contract = SubagentContract(name="r", task="t", worktree_isolated=False)
-        path = asyncio.run(orchestrator._resolve_worktree(contract))
+        path, reason = asyncio.run(orchestrator._resolve_worktree(contract))
 
-        assert path is None
+        assert path is None and not reason
         spy.create.assert_not_called()
 
 
@@ -1659,7 +1660,7 @@ class TestTimeoutRetry:
 
         monkeypatch.setattr(o._runner, "run", fake_run)
         with patch("wisp.tools.context.get_turn_deadline", return_value=None), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(
                 SubagentContract(name="r", task="t", timeout_seconds=120,
@@ -1693,7 +1694,7 @@ class TestTimeoutRetry:
         monkeypatch.setattr(o._runner, "run", fake_run)
         exhausted = _time.monotonic() + 1.0  # 1s left — hopeless
         with patch("wisp.tools.context.get_turn_deadline", return_value=exhausted), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(
                 SubagentContract(name="r", task="t", timeout_seconds=120,
@@ -1725,7 +1726,7 @@ class TestTimeoutRetry:
 
         monkeypatch.setattr(o._runner, "run", fake_run)
         with patch("wisp.tools.context.get_turn_deadline", return_value=None), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             asyncio.run(o.run(
                 SubagentContract(name="r", task="t", timeout_seconds=120,
@@ -1765,8 +1766,8 @@ class TestRoleAwareIsolation:
             name="res", role="researcher", task="t",
             worktree_isolated=True,  # explicit ask — still gated by role
         )
-        path = asyncio.run(o._resolve_worktree(contract))
-        assert path is None
+        path, reason = asyncio.run(o._resolve_worktree(contract))
+        assert path is None and not reason
         spy.create.assert_not_called()
 
     def test_write_roles_still_isolate_when_asked(self, tmp_path):
@@ -1787,8 +1788,8 @@ class TestRoleAwareIsolation:
                 name=f"w-{role}", role=role, task="t",
                 worktree_isolated=True,
             )
-            path = asyncio.run(o._resolve_worktree(contract))
-            assert path == sentinel, role
+            path, reason = asyncio.run(o._resolve_worktree(contract))
+            assert path == sentinel and not reason, role
 
     def test_planner_never_isolates(self, tmp_path):
         import asyncio
@@ -1804,7 +1805,7 @@ class TestRoleAwareIsolation:
         contract = SubagentContract(
             name="plan", role="planner", task="t", worktree_isolated=True,
         )
-        assert asyncio.run(o._resolve_worktree(contract)) is None
+        assert asyncio.run(o._resolve_worktree(contract)) == (None, "")
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1847,7 +1848,7 @@ class TestFirstTokenDeadline:
         )
         with patch("wisp.core.engine.WispAgentCore", _RevivingCore), \
              patch("wisp.tools.context.get_turn_deadline", return_value=None), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(contract))
 
@@ -1882,7 +1883,7 @@ class TestFirstTokenDeadline:
         )
         with patch("wisp.core.engine.WispAgentCore", _SilentCore), \
              patch("wisp.tools.context.get_turn_deadline", return_value=None), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(contract))
 
@@ -1913,7 +1914,7 @@ class TestFirstTokenDeadline:
             worktree_isolated=False,
         )
         with patch("wisp.core.engine.WispAgentCore", _FastCore), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(contract))
 
@@ -1950,7 +1951,7 @@ class TestBudgetAdmission:
 
         contract = SubagentContract(name="r", task="t", worktree_isolated=False)
         with patch.object(o._runner, "run", fake_run), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(contract))
 
@@ -1970,7 +1971,7 @@ class TestBudgetAdmission:
 
         contract = SubagentContract(name="r", task="t", worktree_isolated=False)
         with patch.object(o._runner, "run", new=AsyncMock()), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(contract))
 
@@ -1994,7 +1995,7 @@ class TestBudgetAdmission:
 
         contract = SubagentContract(name="r", task="t", worktree_isolated=False)
         with patch.object(o._runner, "run", new=fake_run), \
-             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=None)), \
+             patch.object(o, "_resolve_worktree", new=AsyncMock(return_value=(None, ""))), \
              patch.object(o, "_fire_subagent_hook", new=AsyncMock()):
             result = asyncio.run(o.run(contract))
 

@@ -39,6 +39,11 @@ from .task import MAX_SUBAGENT_RETRIES
 
 #: Marks a child whose worktree changes never reached the workspace.
 CHANGES_NOT_APPLIED = "[CHANGES NOT APPLIED]"
+
+#: Marks a child that ran unisolated after isolation was requested (F5):
+#: the degradation is designed, but it must be visible on the result and in
+#: the output the parent reads — never INFO-log-only.
+ISOLATION_DEGRADED = "[ISOLATION DEGRADED]"
 from .telemetry import mask_text
 
 logger = logging.getLogger(__name__)
@@ -680,15 +685,21 @@ class SubagentOrchestrator:
 
     # ── Public API ─────────────────────────────────────────────────────
 
-    async def _resolve_worktree(self, contract: SubagentContract) -> Path | None:
-        """Return an isolation worktree path, or None to share the workspace.
+    async def _resolve_worktree(self, contract: SubagentContract) -> tuple[Path | None, str]:
+        """Return ``(worktree_path, degraded_reason)``.
+
+        ``degraded_reason`` is non-empty only when isolation was *requested*
+        (``contract.worktree_isolated``) but unavailable, so the child runs
+        in the shared workspace — the caller surfaces it on the result (F5).
+        Deliberately-unisolated contracts (default, or a read-only role's
+        verdict) return an empty reason: that is a choice, not a degradation.
 
         Isolation failing is designed degradation, not an error storm: the
         first failure logs once at INFO; a *permanent* cause (non-git
         workspace) is memoized so later children skip the attempt entirely.
         """
         if not contract.worktree_isolated:
-            return None
+            return None, ""
 
         # Role-aware isolation (grill Q1): read-only roles gain nothing
         # from a worktree — there is nothing to isolate. The role's verdict
@@ -699,17 +710,18 @@ class SubagentOrchestrator:
                 "Role %s is read-only; %s skips worktree isolation",
                 contract.role, contract.name,
             )
-            return None
+            return None, ""
 
         if self._worktree_unavailable_reason is not None:
+            reason = self._worktree_unavailable_reason
             logger.debug(
                 "Worktree isolation unavailable (%s); %s uses shared workspace",
-                self._worktree_unavailable_reason, contract.name,
+                reason, contract.name,
             )
-            return None
+            return None, reason
 
         try:
-            return await self._worktree_mgr.create(contract.name)
+            return await self._worktree_mgr.create(contract.name), ""
         except Exception as exc:
             if "not a git repository" in str(exc).lower():
                 self._worktree_unavailable_reason = str(exc)
@@ -721,13 +733,13 @@ class SubagentOrchestrator:
             else:
                 # INFO: running from a non-git workspace is normal, and the
                 # shared-workspace fallback is designed behavior — not an
-                # error the user must fix.
+                # error the user must fix. (Still surfaced on the result, F5.)
                 logger.info(
                     "Worktree isolation unavailable; %s runs in shared workspace (%s)",
                     contract.name, exc,
                 )
                 self._worktree_fallback_warned = True
-            return None
+            return None, str(exc)
 
     async def run(
         self,
@@ -856,7 +868,7 @@ class SubagentOrchestrator:
             return await self._refused(contract, record, "budget", result)
 
         # ── Worktree ───────────────────────────────────────────────────
-        worktree_path = await self._resolve_worktree(contract)
+        worktree_path, isolation_degraded_reason = await self._resolve_worktree(contract)
         _worktree_cleaned = False
 
         async def _cleanup_worktree() -> None:
@@ -1015,6 +1027,17 @@ class SubagentOrchestrator:
             self._finish_agent_record(record, own, worktree_path is not None,
                                       repaired_by_retry=result is not own)
             finished = True
+            if isolation_degraded_reason:
+                # F5: requested isolation was unavailable; the child ran in
+                # the shared workspace. Surface it where the parent (model
+                # and operator) actually reads — result fields + output —
+                # not only in an INFO log line.
+                note = (f"{ISOLATION_DEGRADED} worktree isolation was requested but unavailable "
+                        f"({isolation_degraded_reason}); this child ran in the shared workspace, "
+                        f"so its changes are already in the parent tree (no patch to apply).")
+                result.isolation_degraded = True
+                result.isolation_note = isolation_degraded_reason
+                result.output = f"{result.output}\n{note}" if result.output else note
             if result is own:
                 result.agent_id = record.agent_id
                 if result.success and contract.cache:

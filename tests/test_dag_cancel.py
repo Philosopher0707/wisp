@@ -132,7 +132,7 @@ async def test_orchestrator_run_dag_honors_outer_cancel():
 
     orch._runner = _FakeRunner()
     orch.events = []
-    orch._resolve_worktree = lambda c: _async_none()
+    orch._resolve_worktree = lambda c: _async_no_worktree()
     orch._fire_subagent_hook = lambda *a, **k: _async_none()
     orch._validate_output = lambda r, c: _async_result(r)
 
@@ -164,6 +164,10 @@ async def test_orchestrator_run_dag_honors_outer_cancel():
 
 async def _async_none():
     return None
+
+
+async def _async_no_worktree():
+    return (None, "")
 
 
 async def _async_result(value):
