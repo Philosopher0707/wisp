@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 """Derive `register.md` — every exception the runtime can raise, its phase, and its sites.
 
+**Interpreter requirement (F8).** Run with the project interpreter (venv,
+Python >=3.11 per pyproject), NOT the system `python3`: the tree uses
+3.10+ syntax (`match`, `X | Y` in annotations) that an older interpreter
+cannot even parse. Under system 3.9 this generator silently *skips* the
+unparseable files (`_files` swallows SyntaxError) and under-counts by one
+raise site — a wrong page that still looks sound. The guard now refuses
+to write when it skipped a file for syntax, so the wrong-interpreter run
+fails loudly instead of producing a plausible lie.
+
 **Why committed.** Same reason as its siblings (`CONTEXT.md` §0.0.9's finding **F75**):
 *"an instrument that cannot be committed is not a re-runnable measurement."*
 
@@ -203,8 +212,16 @@ def _tracked() -> set[str] | None:
     return {p for p in out.stdout.split("\0") if p}
 
 
+#: Files the most recent `_files()` pass could not parse (F8). Module-level
+#: so `_check` (which runs after `_scan`) can report them: an unparseable
+#: file is an interpreter mismatch, not an empty contribution, and the
+#: derivation must refuse rather than silently under-count.
+_UNPARSEABLE: list[str] = []
+
+
 def _files() -> list[tuple[str, ast.Module]]:
     out: list[tuple[str, ast.Module]] = []
+    _UNPARSEABLE.clear()
     tracked = _tracked()
     for root in ROOTS:
         for path in (REPO / root).rglob("*.py"):
@@ -215,9 +232,36 @@ def _files() -> list[tuple[str, ast.Module]]:
                 continue          # untracked: not part of the committed tree
             try:
                 out.append((rel, ast.parse(path.read_text(encoding="utf-8"))))
-            except (SyntaxError, UnicodeDecodeError, OSError):
+            except SyntaxError:
+                _UNPARSEABLE.append(rel)
+                continue
+            except (UnicodeDecodeError, OSError):
                 continue
     return out
+
+
+def _unparse(node: ast.AST) -> str:
+    """Name of an expression node, across Python versions (F8).
+
+    ``ast.unparse`` exists since 3.9, but on 3.9 it silently degrades for
+    parenthesised multi-line calls (the `ReplayDivergence(...)` raise in
+    `wisp/core/session.py` unparses to an empty/garbled string), so the
+    documented stdlib-only invocation (`python3`, system 3.9 on this host)
+    under-counted raise sites by one and could never reproduce the page
+    the venv interpreter (3.12) generated. The walker only ever needs the
+    dotted name, so read it structurally instead.
+    """
+    parts: list[str] = []
+    cur: ast.AST | None = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+        return ".".join(reversed(parts))
+    if isinstance(node, ast.Name):
+        return node.id
+    return ""
 
 
 def _scan() -> tuple[dict[tuple[str, int], str], dict[str, list[tuple[str, int]]],
@@ -228,7 +272,7 @@ def _scan() -> tuple[dict[tuple[str, int], str], dict[str, list[tuple[str, int]]
     for rel, tree in files:
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
-                bases = [ast.unparse(b) for b in node.bases]
+                bases = [_unparse(b) for b in node.bases]
                 if any("Error" in b or "Exception" in b for b in bases):
                     defined[(rel, node.lineno)] = node.name
 
@@ -240,7 +284,7 @@ def _scan() -> tuple[dict[tuple[str, int], str], dict[str, list[tuple[str, int]]
             if isinstance(node, ast.Raise) and node.exc is not None:
                 nm = None
                 if isinstance(node.exc, ast.Call):
-                    nm = ast.unparse(node.exc.func).split(".")[-1]
+                    nm = _unparse(node.exc.func).split(".")[-1]
                 elif isinstance(node.exc, ast.Name):
                     nm = node.exc.id
                 if nm in raises:
@@ -248,7 +292,7 @@ def _scan() -> tuple[dict[tuple[str, int], str], dict[str, list[tuple[str, int]]
             elif isinstance(node, ast.ExceptHandler) and node.type is not None:
                 items = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
                 for t in items:
-                    nm = ast.unparse(t).split(".")[-1]
+                    nm = _unparse(t).split(".")[-1]
                     if nm in catches:
                         catches[nm].append((rel, node.lineno))
     for d in (raises, catches):
@@ -339,7 +383,7 @@ def _check(defined, raises, catches) -> list[str]:
         tree = ast.parse((REPO / rel).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef) and node.lineno == int(num):
-                full = [ast.unparse(b) for b in node.bases]
+                full = [_unparse(b) for b in node.bases]
                 simple = [f.split(".")[-1] for f in full]
                 if base not in full and base not in simple:
                     broken.append(f"{name}: the row says base {base}; the tree says "
@@ -363,6 +407,12 @@ def _check(defined, raises, catches) -> list[str]:
         broken.append(
             "git could not list the tracked files, so this page was derived from the working "
             "DIRECTORY and is not reproducible from a clone (R8). Run it inside the repository.")
+    if _UNPARSEABLE:
+        broken.append(
+            f"unparseable file(s) skipped: {_UNPARSEABLE} — the tree uses syntax this "
+            f"interpreter cannot parse (Python {sys.version_info.major}."
+            f"{sys.version_info.minor}); regenerate with the project interpreter "
+            f"(>=3.11), not the system python3")
     return broken
 
 
