@@ -120,8 +120,13 @@
         "run security/audit/gate-seam tests; commit"
       ],
       "done_when": "secret-at-rest test green; existing security tests still green",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14: scrub_record() added to core/tool_result_guard (same _scrub_value/gates authority, never-raises, withholds whole on error); UnifiedStore.save_session scrubs messages+compaction_history; SessionRepository.append_event/append_events scrub payloads. Red-first: tests/test_secret_at_rest.py — HEAD stores: 4 failed (secret verbatim in blob+journal); fixed: 5 passed incl. clean round-trip unchanged + replay-after-scrub. Digest note: secret-bearing turns will ReplayDiverge on journal replay and fail closed to blob — correct. Checks: tests/security + gate_seam 741 passed; unified_store/session_reconstruction/compaction/replay_verification/journal_recovery 82 passed; ruff clean.",
+        "2026-12-14 check passed (1/1)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/security/ tests/gates/test_gate_seam.py -q -p no:cacheprovider"
       ]

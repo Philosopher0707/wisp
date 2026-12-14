@@ -167,4 +167,21 @@ def scrub_secrets(event: Any) -> Any:
         return event
 
 
-__all__ = ["withhold_if_injected", "scrub_secrets", "WITHHELD_TEMPLATE"]
+def scrub_record(value: Any) -> Any:
+    """Scrub every string in a nested record (the persistence-boundary form).
+
+    Same authority as ``scrub_secrets`` (``wisp.core.gates.secrets.scrub``),
+    applied to arbitrary stored values — session messages, journal payloads —
+    rather than to a tool-result event. Clean values pass through unchanged
+    (S3), so this costs nothing on ordinary traffic. Never raises: on any
+    error the value is withheld whole, because a persistence failure must
+    not become a silent pass-through of the raw secret (F2).
+    """
+    try:
+        kinds: set[str] = set()
+        return _scrub_value(value, kinds)
+    except Exception:
+        return "[Withheld: this record could not be checked for secrets.]"
+
+
+__all__ = ["withhold_if_injected", "scrub_secrets", "scrub_record", "WITHHELD_TEMPLATE"]

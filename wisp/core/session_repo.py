@@ -21,6 +21,21 @@ from wisp.core.session import (
 logger = logging.getLogger(__name__)
 
 
+def _scrub_payload(payload: dict) -> dict:
+    """Scrub a journal payload at the write boundary (F2): the journal is a
+    persistence store like the blob, so the same one authority applies.
+    The replay digest is computed by the runtime over the *live* messages
+    before journaling; scrubbing the persisted copy can therefore make a
+    later replay diverge from the recorded digest on turns that carried a
+    secret — that divergence fails closed (blob fallback), which is the
+    correct outcome for a secret-bearing turn.
+    """
+    from wisp.core.tool_result_guard import scrub_record
+
+    cleaned = scrub_record(payload)
+    return cleaned if isinstance(cleaned, dict) else {}
+
+
 class SessionRepository:
     """Persist session events and replay to reconstruct sessions."""
 
@@ -39,7 +54,7 @@ class SessionRepository:
                 session_id,
                 event.sequence_num,
                 str(event.event_type),
-                json.dumps(event.payload, default=str),
+                json.dumps(_scrub_payload(event.payload), default=str),
                 event.timestamp,
             ),
         )
@@ -70,7 +85,7 @@ class SessionRepository:
                         session_id,
                         ev.sequence_num,
                         str(ev.event_type),
-                        json.dumps(ev.payload, default=str),
+                        json.dumps(_scrub_payload(ev.payload), default=str),
                         ev.timestamp,
                     ),
                 )

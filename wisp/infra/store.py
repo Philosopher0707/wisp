@@ -23,6 +23,19 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
+
+def _scrub_for_store(value: Any) -> Any:
+    """Persistence-boundary secret scrub (F2): same authority as the
+    model-facing scrub, applied to what is about to be written to disk so a
+    secret that reached ``messages`` by any route (user paste, assistant
+    text, injected context, tool result with gates off) never lands raw in
+    ``wisp.db``. Imported lazily: ``infra`` must not import ``core`` at
+    module load (layering), and the scrubber is pure/stdlib anyway.
+    """
+    from wisp.core.tool_result_guard import scrub_record
+
+    return scrub_record(value)
+
 # Substrings of sqlite3 error messages that mean the file itself is damaged
 # (as opposed to a SQL bug). "database disk image is malformed" is raised as
 # sqlite3.DatabaseError — NOT OperationalError — so a handler that only
@@ -522,8 +535,8 @@ class UnifiedStore:
                 "model": session.get("model", ""),
                 "workspace": session.get("workspace", ""),
                 "title": session.get("title", ""),
-                "messages": json.dumps(session.get("messages", [])),
-                "compaction_history": json.dumps(session.get("compaction_history", [])),
+                "messages": json.dumps(_scrub_for_store(session.get("messages", []))),
+                "compaction_history": json.dumps(_scrub_for_store(session.get("compaction_history", []))),
                 "created_at": session.get("created_at", ""),
                 "updated_at": session.get("updated_at", ""),
                 "msg_count": len(session.get("messages", [])),
