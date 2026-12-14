@@ -154,17 +154,24 @@ class SessionEvent:
 
     @classmethod
     def tool_call_event(cls, seq: int, name: str, args: dict,
-                        action_key: str = "") -> SessionEvent:
+                        action_key: str = "", tool_call_id: str = "") -> SessionEvent:
         """A tool invocation. Written BEFORE dispatch (migration P1).
 
         `action_key` is the canonical digest of (tool, arguments) — see
         `wisp.core.action_key`. Paired with the same key on the matching
         `TOOL_RESULT`, it makes "dispatched but never resolved" a queryable
         property of the log rather than an inference.
+
+        `tool_call_id` (F3) is the transcript identity of this call: recovery
+        joins an unresolved action to its dangling assistant block by it,
+        instead of guessing from name+arguments. Optional only for backward
+        compatibility with events journaled before F3.
         """
         payload: dict[str, Any] = {"name": name, "arguments": args}
         if action_key:
             payload["action_key"] = action_key
+        if tool_call_id:
+            payload["tool_call_id"] = tool_call_id
         return cls(SessionEventType.TOOL_CALL, seq, payload)
 
     @classmethod
@@ -469,6 +476,71 @@ class Session:
         """
         return list(self._unresolved_actions.values())
 
+    #: Honest placeholder for a tool call whose result was never recorded
+    #: (the process died between journaled intent and journaled result).
+    #: The same wording the live serializer uses (``_exchange_parts``), so a
+    #: recovered transcript reads the same however the reply was lost.
+    UNRESOLVED_PLACEHOLDER = "[no result recorded before turn ended]"
+
+    def dangling_tool_call_ids(self) -> list[str]:
+        """Call ids in the transcript with no answering tool reply.
+
+        The provider-validity question recovery must answer: an assistant
+        ``tool_calls`` block whose reply never landed (crash mid-tool, or a
+        blob saved mid-turn by an older build). Ordered by appearance;
+        duplicates collapse. This is a transcript-shape check, independent
+        of action keys — a call journaled without an ``action_key`` (older
+        writers) is still dangling here even though
+        :meth:`unresolved_actions` cannot see it.
+        """
+        answered: set[str] = set()
+        for msg in self.messages:
+            if msg.get("role") == "tool":
+                cid = msg.get("tool_call_id")
+                if cid:
+                    answered.add(str(cid))
+        dangling: list[str] = []
+        for msg in self.messages:
+            if msg.get("role") != "assistant":
+                continue
+            for call in msg.get("tool_calls") or []:
+                cid = str(call.get("id") or "")
+                if cid and cid not in answered and cid not in dangling:
+                    dangling.append(cid)
+        return dangling
+
+    def repair_dangling_tool_calls(self) -> list[str]:
+        """Append honest placeholder replies for every dangling call.
+
+        In place, immediately after the assistant block that carries the
+        call (protocol order), so the transcript becomes provider-valid.
+        Returns the repaired ids in dispatch order. Idempotent: a second
+        call finds nothing dangling. The placeholders are transcript-only —
+        journaling them (``synthesized=True``) is the recovery path's job,
+        because it owns the journal; this method owns only the shape.
+        """
+        dangling = set(self.dangling_tool_call_ids())
+        if not dangling:
+            return []
+        repaired: list[str] = []
+        out: list[dict] = []
+        for msg in self.messages:
+            out.append(msg)
+            if msg.get("role") != "assistant":
+                continue
+            for call in msg.get("tool_calls") or []:
+                cid = str(call.get("id") or "")
+                if cid in dangling:
+                    out.append({
+                        "role": "tool",
+                        "tool_call_id": cid,
+                        "content": self.UNRESOLVED_PLACEHOLDER,
+                    })
+                    repaired.append(cid)
+                    dangling.discard(cid)
+        self.messages[:] = out
+        return repaired
+
     def apply(self, event: SessionEvent) -> None:
         """Apply a single event to mutate session state."""
         self._seen_sequences.add(int(event.sequence_num))
@@ -498,6 +570,7 @@ class Session:
                     "arguments": event.payload.get("arguments", {}),
                     "sequence_num": event.sequence_num,
                     "timestamp": event.timestamp,
+                    "tool_call_id": event.payload.get("tool_call_id", ""),
                 })
                 # Durable intent (migration P1): remember the dispatch so a
                 # log that ends without its result can report the action as
@@ -509,6 +582,7 @@ class Session:
                         "name": event.payload.get("name", ""),
                         "arguments": event.payload.get("arguments", {}),
                         "sequence_num": event.sequence_num,
+                        "tool_call_id": event.payload.get("tool_call_id", ""),
                     }
 
             case SessionEventType.TOOL_RESULT:

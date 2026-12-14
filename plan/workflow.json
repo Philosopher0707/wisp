@@ -144,8 +144,13 @@
         "run resume/recovery/killpoint tests; commit"
       ],
       "done_when": "kill-mid-tool resume drill green in test; reconstruct() has a production caller",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14: Session.dangling_tool_call_ids/repair_dangling_tool_calls (placeholder = live serializer wording); TOOL_CALL now carries tool_call_id (writer+apply+unresolved record) so recovery joins action->call without guessing; _recover_unfinished_turn: surfaces each unresolved action by name, repairs transcript, journals synthesized TOOL_RESULTs + DONE (recovery runs once), saves repaired blob; blob-fallback path repaired transcript-only via _repair_blob_dangling; get_or_create_session now journal-first via reconstruct() with blob fallback (production caller for M2 reader; ReplayDivergence -> blob). Red-first: tests/test_crash_resume_dangling_toolcall.py — HEAD: 2 failed (dangling c1/c9 reached provider), 1 passed; fixed: 3 passed. Checks: resume/reconstruction/killpoints 29 passed; unified_store/escalation/durability/security/gates 1718 passed; ruff clean.",
+        "2026-12-14 check passed (1/1)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_resume_recovery_and_billing_errors.py tests/test_session_reconstruction.py tests/reliability/test_killpoints.py -q -p no:cacheprovider"
       ]

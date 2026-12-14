@@ -201,6 +201,7 @@ def _exchange_parts(
                 raw_args if isinstance(raw_args, dict)
                 else {"raw": str(raw_args)},
                 action_key=_akey,
+                tool_call_id=shared_id,
             ))
         # Migration P2 — the proposal record. Emitted for every REAL call,
         # before dispatch in journal order (the call event precedes it in the
@@ -507,7 +508,21 @@ class AgentRuntime:
             raise ValueError(f"Invalid workspace: {workspace!r}")
 
         # Store boundary is unannotated; validate shape before trusting it.
-        loaded: Any = self.store.load_session(session_id)
+        # Journal-first (F3): the append-only journal is the authoritative
+        # record; the blob is its fallback for pre-journal sessions. This is
+        # the production caller the M2 migration never got — previously every
+        # resume read the blob only, so a crash mid-turn (journal ahead of
+        # the blob) silently lost the turn's completed exchanges.
+        loaded: Any = None
+        if self.session_repo is not None:
+            try:
+                loaded = self.session_repo.reconstruct(session_id)
+            except Exception:
+                logger.debug("Session %s: journal reconstruction failed, "
+                             "falling back to blob", session_id, exc_info=True)
+                loaded = None
+        if not (isinstance(loaded, dict) and "messages" in loaded):
+            loaded = self.store.load_session(session_id)
         if isinstance(loaded, dict) and "messages" in loaded:
             session: dict[str, Any] = loaded
             _stringify_tool_call_arguments(session["messages"])
@@ -1858,8 +1873,23 @@ class AgentRuntime:
         `SessionRepository.reconstruction_source`). Otherwise the saved transcript stays, and the
         log says which history the turn runs on and why. A journal holding only user messages is
         still replayed, as before (`test_replay_holds_session_lock` depends on it).
+
+        **Dangling tool calls (F3).** A crash between the journaled
+        ``TOOL_CALL`` and its ``TOOL_RESULT`` leaves a *contiguous* journal
+        (no gap, no divergence) whose replayed transcript is provider-invalid:
+        an assistant ``tool_calls`` block with no reply, rejected by strict
+        providers on the next request — the session wedges permanently.
+        Recovery therefore (a) adopts the trustworthy replay, (b) surfaces
+        every unresolved action by name, (c) appends honest placeholder
+        replies for each dangling call and journals them ``synthesized``
+        (so a later replay still reports the action unresolved — the outcome
+        was never learned), and (d) closes the dead turn with ``DONE`` so the
+        next crash check does not re-repair it. The blob path gets the same
+        transcript repair (without journaling) when the journal was unusable
+        but the saved transcript itself dangles.
         """
         from wisp.core.replay_digest import ReplayDivergence
+        from wisp.core.session import Session, SessionEvent
 
         assert self.session_repo is not None
         try:
@@ -1873,11 +1903,99 @@ class AgentRuntime:
             logger.warning(
                 "Session %s: the previous turn did not finish; keeping the saved transcript "
                 "because %s", sid, unusable or "its journal is empty")
+            self._repair_blob_dangling(sid, session, Session)
             return
+
+        unresolved = replayed.unresolved_actions()
+        for action in unresolved:
+            logger.warning(
+                "Session %s: unresolved action %s (%s) — dispatched before the "
+                "crash, outcome unknown; recording a placeholder result "
+                "instead of repeating the call", sid,
+                action.get("name", "?"), str(action.get("action_key", ""))[:12])
+        repaired = replayed.repair_dangling_tool_calls()
         session["messages"] = replayed.messages
         _stringify_tool_call_arguments(session["messages"])
         logger.info("Session %s: the previous turn did not finish; history rebuilt from the "
                     "journal", sid)
+
+        if repaired:
+            # Journal the honest placeholders (synthesized: still unresolved
+            # by design) and close the dead turn, so replay reproduces this
+            # repaired transcript and recovery runs once, not every turn.
+            try:
+                seq = self.session_repo.get_last_sequence(sid)
+                # Join repaired call ids -> actions. New journals carry
+                # tool_call_id on the TOOL_CALL (F3); older ones don't, so
+                # fall back to the (name, arguments) digest the panel already
+                # computed at dispatch. A call with neither match still gets
+                # its placeholder — transcript validity first, attribution
+                # second.
+                from wisp.core.action_key import action_key as _digest
+
+                def _action_for(cid: str):
+                    for a in unresolved:
+                        if str(a.get("tool_call_id", "")) == cid:
+                            return a
+                    for call in getattr(replayed, "tool_calls", []) or []:
+                        cid_of = str(call.get("tool_call_id", ""))
+                        if cid_of != cid:
+                            continue
+                        try:
+                            key = _digest(str(call.get("name", "")),
+                                          call.get("arguments", {}))
+                        except Exception:
+                            continue
+                        for a in unresolved:
+                            if str(a.get("action_key", "")) == key:
+                                return a
+                    return None
+
+                events = []
+                for cid in repaired:
+                    action = _action_for(cid)
+                    seq += 1
+                    events.append(SessionEvent.tool_result_event(
+                        seq,
+                        str((action or {}).get("name", "")),
+                        Session.UNRESOLVED_PLACEHOLDER,
+                        tool_call_id=cid,
+                        synthesized=True,
+                        action_key=str((action or {}).get("action_key", "")),
+                    ))
+                seq += 1
+                events.append(SessionEvent.done(seq, turns=0))
+                self.session_repo.append_events(sid, events)
+            except Exception:
+                logger.warning(
+                    "Session %s: repaired transcript could not be journaled; "
+                    "the in-memory repair still applies to this turn", sid,
+                    exc_info=True)
+            try:
+                self.store.save_session(session)
+            except Exception:
+                logger.debug("Session %s: repaired transcript not saved to blob",
+                             sid, exc_info=True)
+
+    def _repair_blob_dangling(self, sid: str, session: dict[str, Any],
+                              session_cls: Any) -> None:
+        """Transcript-only repair for the blob fallback path: if the saved
+        transcript itself dangles (saved mid-turn before a crash), answer
+        each dangling call with the honest placeholder so the next provider
+        request is protocol-valid. No journal write — the journal was
+        unusable, which is why we are on this path."""
+        probe = session_cls(session_id=sid)
+        probe.messages = session.get("messages") or []
+        dangling = probe.dangling_tool_call_ids()
+        if not dangling:
+            return
+        repaired = probe.repair_dangling_tool_calls()
+        session["messages"] = probe.messages
+        _stringify_tool_call_arguments(session["messages"])
+        logger.warning(
+            "Session %s: saved transcript had %d dangling tool call(s) %s; "
+            "placeholder replies inserted so the next request stays valid",
+            sid, len(repaired), repaired)
 
     async def maybe_compact(self, session: dict[str, Any], max_messages: int | None = None, force: bool = False) -> dict[str, Any] | None:
         """Compact session if it exceeds max_messages.
