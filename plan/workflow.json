@@ -168,8 +168,13 @@
         "run tests/test_mcp*.py; commit"
       ],
       "done_when": "hang test green (bounded), mcp suite green",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14: _readline_bounded (select+deadline, O_NONBLOCK restored, partial discarded) + _send_stdio_request(server, proc, req, timeout_seconds) disconnects on timeout (process killed, server.process=None, honest RuntimeError); _send_request passes config.timeout_seconds like HTTP. Red-first: tests/test_mcp_stdio_timeout.py real subprocess servers — HEAD: silent-server test hangs past 20s (bounded subprocess guard, red without the fix); fixed: 2 passed in 2.3s (2s configured bound). Checks: test_mcp* 72 passed; reach/async-safety/pool/read-only/trust suites green after fileno guard for test doubles (8 passed); ruff clean.",
+        "2026-12-14 check passed (1/1)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_mcp.py tests/test_mcp_security.py tests/test_mcp_trust_gate.py -q -p no:cacheprovider"
       ]

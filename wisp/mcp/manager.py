@@ -631,18 +631,102 @@ def _send_request(server: MCPServer, method: str, params: dict[str, Any]) -> dic
     if server.config.url:
         return _send_http_request(server.config, request)
     elif server.process:
-        return _send_stdio_request(server.process, request)
+        return _send_stdio_request(
+            server, server.process, request,
+            timeout_seconds=server.config.timeout_seconds,
+        )
     else:
         raise RuntimeError(f"MCP server '{server.config.name}' is not connected")
 
 
-def _send_stdio_request(process: subprocess.Popen, request: dict) -> dict:
-    """Send a JSON-RPC request via stdin/stdout."""
+def _readline_bounded(stream, timeout_seconds: float) -> str:
+    """One line from a pipe, bounded by a deadline (F4).
+
+    The pipe is temporarily non-blocking and polled with ``select`` so a
+    server that accepts the request and then goes silent cannot wedge the
+    calling thread forever (the old bare ``readline()``). The stream's
+    blocking mode is restored before returning or raising; on timeout the
+    partial buffer is discarded — a late line arriving after the deadline
+    would desync request/response pairing anyway.
+
+    Raises ``TimeoutError`` on deadline expiry.
+    """
+    import select as _select
+
+    try:
+        fd = stream.fileno()
+    except Exception:
+        # Not a real pipe (test doubles): the caller owns the bound there;
+        # fall back to the plain read rather than crashing on a missing fd.
+        return stream.readline()
+    was_blocking = True
+    try:
+        import fcntl
+
+        flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+        was_blocking = not (flags & os.O_NONBLOCK)
+        if was_blocking:
+            fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+    except Exception:
+        # Non-POSIX or exotic stream: fall back to the plain read (the
+        # previous behaviour). Every supported host here is POSIX.
+        return stream.readline()
+    try:
+        deadline = time.monotonic() + max(float(timeout_seconds), 0.1)
+        buf = bytearray()
+        while b"\n" not in buf:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"no response within {timeout_seconds}s")
+            ready, _, _ = _select.select([fd], [], [], remaining)
+            if not ready:
+                raise TimeoutError(f"no response within {timeout_seconds}s")
+            try:
+                chunk = os.read(fd, 65536)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                break  # EOF: peer closed
+            buf += chunk
+        return bytes(buf).decode("utf-8", "replace")
+    finally:
+        if was_blocking:
+            try:
+                import fcntl
+
+                flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+                fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
+            except Exception:
+                pass
+
+
+def _send_stdio_request(server: "MCPServer", process: subprocess.Popen,
+                        request: dict, *, timeout_seconds: int = 30) -> dict:
+    """Send a JSON-RPC request via stdin/stdout, bounded by ``timeout_seconds``.
+
+    On timeout (or a dead pipe) the server is disconnected — process killed,
+    ``server.process`` cleared — so later calls fail fast with the honest
+    "not connected" instead of writing into a silent pipe. The pending
+    reply, if it ever arrives, is discarded with the process: the
+    request/response pairing is already lost, and a desynced stream is
+    worse than a clean reconnect.
+    """
     request_str = json.dumps(request) + "\n"
     process.stdin.write(request_str)
     process.stdin.flush()
 
-    response_line = process.stdout.readline()
+    try:
+        response_line = _readline_bounded(process.stdout, timeout_seconds)
+    except TimeoutError:
+        logger.warning(
+            "MCP server '%s' did not respond within %ss; disconnecting",
+            server.config.name, timeout_seconds)
+        disconnect_server(server)
+        raise RuntimeError(
+            f"MCP server '{server.config.name}' timed out after "
+            f"{timeout_seconds}s (no response to {request.get('method')})"
+        ) from None
     if not response_line:
         # Check stderr for errors
         stderr_output = ""
