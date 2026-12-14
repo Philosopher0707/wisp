@@ -799,18 +799,43 @@ def apply_edit_with_diff(
                 error=f"File not found: {path}",
             )
 
-        with open(file_path, 'r', encoding='utf-8', errors='replace', newline='') as f:
-            raw_content = f.read()
+        # F7: strict decode — the old errors='replace' turned binary content
+        # into replacement-char text that the write-back then persisted,
+        # silently corrupting the file. Refuse with the same vocabulary as
+        # _safe_read_text so tool callers see one failure shape.
+        raw_bytes = file_path.read_bytes()
+        from wisp.tools._utils import _looks_binary
+
+        if _looks_binary(raw_bytes):
+            return EditResult(
+                success=False,
+                path=path,
+                error=f"Refusing to edit binary file as text: {path}",
+            )
+        try:
+            raw_content = raw_bytes.decode('utf-8')
+        except UnicodeDecodeError as e:
+            return EditResult(
+                success=False,
+                path=path,
+                error=f"Refusing to decode {path} as utf-8 text "
+                      f"(binary or non-utf-8 content): {e}",
+            )
         bom, content = strip_bom(raw_content)
         original_ending = detect_line_ending(content)
         normalized = normalize_to_lf(content)
 
         base_content, new_content, used_fuzzy = apply_edits_to_content(normalized, edits, path)
 
-        # Restore BOM and line endings before writing
+        # Restore BOM and line endings before writing, atomically (F7):
+        # the shared _safe_write_bytes writes a sibling temp, fsyncs, and
+        # os.replace()s — a crash mid-write leaves the original intact.
+        # `path`/`workspace` go through its containment check, so the
+        # resolved file_path above must be the same target it writes.
         final_content = bom + restore_line_endings(new_content, original_ending)
-        with open(file_path, 'w', encoding='utf-8', newline='') as f:
-            f.write(final_content)
+        from wisp.tools._utils import _safe_write_bytes
+
+        _safe_write_bytes(path, workspace, final_content.encode('utf-8'))
 
         diff_result = generate_diff_string(base_content, new_content)
 

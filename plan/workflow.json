@@ -240,8 +240,14 @@
         "run tools/diff tests; commit"
       ],
       "done_when": "three round-trip tests green; no behaviour change for plain LF text",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14 start",
+        "2026-12-14: _safe_read_text strict-decodes + refuses NUL-bearing/binary (errors=replace corruption path closed); _safe_write_bytes atomic via same-dir sibling temp + fsync + mode-preserve + os.replace (temp cleaned on failure); write_file/edit_file/edit_file_multi refuse binary targets pre-mutation; diff.apply_edit_with_diff strict-decodes, refuses binary, writes via _safe_write_bytes. CRLF: already detect/restore in diff.py — verified by test, unchanged. Red-first: tests/test_text_tools_binary_crlf_atomic.py HEAD 4 failed (binary accepted x3, mid-write truncation to 'repl') / fixed 8 passed. Checks: test_tools+test_write_verify 87 passed; toctou/diff/checkpoint 141 passed; keyword sweep 96 passed; ruff clean. Lesson appended to AGENTS_LEARNING.md.",
+        "2026-12-14 check passed (1/1)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_tools.py tests/test_write_verify.py -q -p no:cacheprovider"
       ]

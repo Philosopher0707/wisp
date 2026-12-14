@@ -355,13 +355,39 @@ def _safe_read_bytes(path: str, workspace: str):
         raise ToolError(f"Read failed for {resolved}: {e}")
     finally:
         os.close(fd)
+def _looks_binary(raw: bytes) -> bool:
+    """Heuristic binary sniff (F7): a NUL byte in the first 8 KiB sample.
+
+    NUL is the one byte that essentially never occurs in text the tools
+    handle (source, config, markdown — even UTF-16 text announces itself
+    with NULs immediately). Deliberately conservative: invalid UTF-8 alone
+    is *not* called binary here, because latin-1/config files with stray
+    high bytes are common and ``errors="replace"`` already made them
+    readable; the strict-decode refusal below is what protects them from
+    being silently corrupted by a later edit.
+    """
+    return b"\x00" in raw[:8192]
+
+
 def _safe_read_text(path: str, workspace: str, *, encoding: str = "utf-8") -> str:
-    """Read and decode file text using TOCTOU-safe I/O."""
+    """Read and decode file text using TOCTOU-safe I/O.
+
+    F7: strict decode. The old ``errors="replace"`` handed binary content
+    to the model as replacement-char text, and a following edit re-encoded
+    those replacements — silently corrupting the file. Undecodable or
+    NUL-bearing content is now refused with a ``binary`` ToolError; callers
+    that must round-trip bytes use ``_safe_read_bytes`` instead.
+    """
     raw, resolved = _safe_read_bytes(path, workspace)
+    if _looks_binary(raw):
+        raise ToolError(f"Refusing to read binary file as text: {resolved}")
     try:
-        return raw.decode(encoding, errors="replace")
+        return raw.decode(encoding)
     except UnicodeDecodeError as e:
-        raise ToolError(f"Decode failed for {resolved}: {e}")
+        raise ToolError(
+            f"Refusing to decode {resolved} as {encoding} text "
+            f"(binary or non-{encoding} content): {e}"
+        ) from e
 def _safe_open_write(path: str, workspace: str):
     """Open a file for writing with TOCTOU-safe flags.
 
@@ -377,24 +403,71 @@ def _safe_open_write(path: str, workspace: str):
         raise ToolError(f"Cannot open {resolved} for write: {e}")
     return fd, resolved
 def _safe_write_bytes(path: str, workspace: str, content: bytes):
-    """Write bytes to file using TOCTOU-safe fd-based I/O.
+    """Write bytes atomically using TOCTOU-safe fd-based I/O (F7).
+
+    The content goes to a temp file in the *same directory* (same
+    filesystem ⇒ ``os.replace`` is atomic), is fsynced, given the target's
+    existing mode (0644 for a new file), and renamed over the target. A
+    crash or I/O failure mid-write therefore leaves the old file intact —
+    never a truncated target — and leaks no temp file. The rename also
+    replaces a symlink itself rather than following it, which keeps the
+    old O_NOFOLLOW guarantee by construction (the containment check in
+    ``_resolve_path`` already refused symlink escapes up front).
 
     Returns the resolved Path.
-    Raises ToolError on symlink swaps or I/O failure.
+    Raises ToolError on I/O failure.
     """
-    fd, resolved = _safe_open_write(path, workspace)
+    resolved = _resolve_path(path, workspace)
+    parent = str(resolved.parent)
+    os.makedirs(parent, exist_ok=True)
     try:
+        mode = resolved.stat().st_mode & 0o7777 if resolved.exists() else 0o644
+    except OSError:
+        mode = 0o644
+    tmp_fd = None
+    tmp_path = None
+    try:
+        tmp_fd, tmp_path = _mkstemp_sibling(parent, resolved.name)
         total = 0
         while total < len(content):
-            written = os.write(fd, content[total:])
+            written = os.write(tmp_fd, content[total:])
             if written == 0:
                 raise ToolError(f"Write returned 0 for {resolved}")
             total += written
+        os.fsync(tmp_fd)
+        os.fchmod(tmp_fd, mode)
+        os.close(tmp_fd)
+        tmp_fd = None
+        os.replace(tmp_path, resolved)
+        tmp_path = None
         return resolved
+    except ToolError:
+        raise
     except OSError as e:
-        raise ToolError(f"Write failed for {resolved}: {e}")
+        raise ToolError(f"Write failed for {resolved}: {e}") from e
     finally:
-        os.close(fd)
+        if tmp_fd is not None:
+            try:
+                os.close(tmp_fd)
+            except OSError:
+                pass
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def _mkstemp_sibling(parent: str, stem: str):
+    """Create a hidden temp file beside the target (same directory ⇒ atomic
+    rename). Name mirrors the target so leaks are greppable:
+    ``.<name>.tmp-<pid>-<rand>``.
+    """
+    import tempfile as _tempfile
+
+    fd, tmp = _tempfile.mkstemp(
+        prefix=f".{stem}.tmp-", suffix="", dir=parent)
+    return fd, tmp
 def _safe_write_text(path: str, workspace: str, content: str, *, encoding: str = "utf-8"):
     """Write text to file using TOCTOU-safe I/O."""
     try:
