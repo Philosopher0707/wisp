@@ -71,8 +71,12 @@
         "commit each separately with the original messages"
       ],
       "done_when": "both patches applied, named tests green, two commits on branch",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14 check passed (2/2)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_approval_loop.py -q -k no_approver -p no:cacheprovider",
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_mcp.py -q -k Discover -p no:cacheprovider"
