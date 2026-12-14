@@ -53,3 +53,19 @@ fix/capability-audit-gaps, wisp-auditfix, pty exhaustion, NO_APPROVER, secret at
   summaries) — tests pass on clean machines, fail/pollute on the owner's.
 - `rtk` differences: bare `pytest` prints misleading summaries in this environment; raw
   invocation (`~/.venvs/wisp/bin/python -m pytest`) used for baseline evidence.
+
+## Ship-batch (2026-12-14, F8 close)
+
+- **Source of truth for the freeze step:** `research/ship-batch-prompt-2026-12-14.md`
+  (fenced prompt + the 13-commit table). Paste it into a fresh session to
+  verify-then-freeze; it needs nothing from this conversation.
+- **State at handoff:** branch `fix/capability-audit-gaps`, clean tree,
+  13 commits over `deb9dd8`, `workflow.py next` → nothing ready. All nodes
+  done: kb-bootstrap, f0, F1–F8.
+- **F8 tail-fix after the gate commit:** `7106c2b` — `derive_register.py`
+  refuses under an interpreter that cannot parse the tree (system 3.9
+  silently skipped `session.py`/`approval_state.py` → 314 vs correct 315
+  raise sites; `_unparse()` structural names; refusal names the files).
+- **Still gated (owner):** merge into `global-main`, push/PR, disposition of
+  the 14 non-salvaged `feat/wisp-tui` commits, `WISP_TOOL_PROFILE=full`
+  left as-is (now doctor-visible).
