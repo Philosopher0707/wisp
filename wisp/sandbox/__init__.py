@@ -50,6 +50,16 @@ async def _kill_process_group(process) -> None:
 logger = logging.getLogger(__name__)
 
 
+class TierUnavailable(RuntimeError):
+    """A sandbox tier could not start at all (pty exhausted, daemon gone).
+
+    Distinct from a command that ran and failed: the router fails over on
+    this exception, while a genuine ``(exit != 0, ...)`` result is returned
+    to the caller untouched. Raising (not an error tuple) is what makes the
+    existing exception-based failover in ``SandboxRouter.run`` reachable.
+    """
+
+
 def resolve_sandbox_cwd(workspace: str, cwd: str) -> str | None:
     """Contained workdir for a provider run, or None when it escapes.
 
@@ -303,11 +313,11 @@ class DockerSandbox(SandboxProvider):
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             if result.returncode != 0:
                 logger.warning("Failed to start Docker container: %s", result.stderr.strip())
-                raise RuntimeError(f"Docker container start failed: {result.stderr.strip()}")
+                raise TierUnavailable(f"docker unavailable: container start failed: {result.stderr.strip()}")
             self._container_ready = True
             logger.info("Docker sandbox container %s started", self.container_name)
         except subprocess.TimeoutExpired:
-            raise RuntimeError("Docker container start timed out")
+            raise TierUnavailable("docker unavailable: container start timed out")
 
     async def run(self, command: str, cwd: str = "", timeout: int = 60) -> tuple[int, str, str]:
         # Container setup blocks for up to ~40s (rm -f + run -d); on the

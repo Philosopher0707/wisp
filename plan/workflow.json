@@ -95,8 +95,13 @@
         "run tests/test_tools.py TestToolRunBash + sandbox tests; ruff clean; commit"
       ],
       "done_when": "red-first test green, real pty-exhaustion signature no longer dead-ends bash",
-      "status": "todo",
-      "log": [],
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14: TierUnavailable typed signal (wisp/sandbox/__init__.py); PtySandbox raises on openpty failure, DockerSandbox._ensure_container raises on start failure/timeout; SandboxRouter fails over on TierUnavailable+exceptions, preserves last unavailable reason when all tiers unavailable, never re-runs genuine exit!=0. Red-first: tests/test_sandbox_failover_pty_unavailable.py (HEAD router: real-pty witness RED; restored: 5 passed). mutation_probe SURVIVED (combined red signature) — manual HEAD-swap red proven for the real-pty witness. Checks: TestToolRunBash 9 passed; bash_sandbox+fallback_contract 9 passed; ruff clean. Env-blocked direct-pty tests (test_pty_sandbox_exit_status, test_agent_sees_test_results pty capture, test_bash_pipeline_status real-pty, harness pty_tier_runs_isolated) fail identically on HEAD in this sandbox (pty table exhausted: openpty raises) — baseline-recorded, not regressions.",
+        "2026-12-14 check passed (2/2)",
+        "2026-12-14 done"
+      ],
       "checks": [
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_tools.py -q -k TestToolRunBash -p no:cacheprovider",
         "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_bash_sandbox.py tests/test_sandbox_fallback_contract.py -q -p no:cacheprovider"

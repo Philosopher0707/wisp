@@ -24,7 +24,13 @@ import subprocess
 import time
 from typing import Sequence
 
-from wisp.sandbox import DockerSandbox, NoopSandbox, SandboxProvider, resolve_sandbox_cwd
+from wisp.sandbox import (
+    DockerSandbox,
+    NoopSandbox,
+    SandboxProvider,
+    TierUnavailable,
+    resolve_sandbox_cwd,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +107,9 @@ class PtySandbox(SandboxProvider):
         import asyncio as _asyncio
 
         # to_thread: the master-fd read loop blocks; never stall the loop.
+        # TierUnavailable propagates (to_thread preserves the exception type)
+        # so the router's exception failover sees it — an error tuple would
+        # be indistinguishable from a command that ran and failed.
         return await _asyncio.to_thread(self._run_sync, command, cwd, timeout)
 
     def _run_sync(self, command: str, cwd: str, timeout: int) -> tuple[int, str, str]:
@@ -119,7 +128,7 @@ class PtySandbox(SandboxProvider):
         try:
             master, slave = pty.openpty()
         except OSError as exc:
-            return (-1, "", f"pty unavailable: {exc}")
+            raise TierUnavailable(f"pty unavailable: {exc}") from exc
         proc: subprocess.Popen[bytes] | None = None
         try:
             proc = subprocess.Popen(
@@ -262,16 +271,32 @@ class SandboxRouter:
 
     async def run(self, command: str, cwd: str = "",
                   timeout: int = 60) -> tuple[int, str, str]:
-        """Run through the routed tier, failing over mid-call on error."""
+        """Run through the routed tier, failing over mid-call on error.
+
+        Failover triggers: any exception from a tier, OR a tier reporting
+        itself unavailable via ``TierUnavailable`` (the typed form of the
+        old error-tuple shapes). A result tuple — including exit != 0 — is a
+        command that ran on that tier and is returned untouched: re-running a
+        real failure on the next tier would double side effects.
+        """
         tried: list[str] = []
+        last_unavailable: str | None = None
         for tier in self._tier_order():
             try:
                 return await tier.run(command, cwd=cwd, timeout=timeout)
+            except TierUnavailable as exc:
+                tried.append(tier.name)
+                last_unavailable = str(exc)
+                logger.info("Sandbox tier %s unavailable, failing over: %s",
+                            tier.name, exc)
+                continue
             except Exception as exc:
                 tried.append(tier.name)
                 logger.debug("Sandbox tier %s failed, failing over: %s",
                              tier.name, exc, exc_info=True)
                 continue
+        if last_unavailable is not None:
+            return (-1, "", last_unavailable)
         return (-1, "", f"all sandbox tiers failed ({', '.join(tried)})")
 
     def _tier_order(self) -> list[SandboxProvider]:
