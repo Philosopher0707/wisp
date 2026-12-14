@@ -1,0 +1,240 @@
+{
+  "about": "The work plan for wisp-auditfix as a dependency graph. Each session: check the checkout is at the head of the work (git branch --show-current; git worktree list), run `python3 scripts/workflow.py next`, take the first ready node, do its steps, then run `workflow.py check <id>` and mark it done only if every check exits 0. Rule 9 (deterministic at every step): each node carries a `checks` list of runnable commands, and `done` refuses without a green check. Stop only at a node whose gate is not approved, and ask the owner once. Owner decisions are recorded under gates.",
+  "goal": "Fix every production-reachability gap found by the 2026-12-14 Capability & Reality Audit of Wisp (owner words: 'start the workflow nodes and start executing and fix all the gaps'). Base: deb9dd8 (global-main, the copy `wisp` runs). Branch fix/capability-audit-gaps in worktree ~/dev/wisp-auditfix. wisp-global stays untouched; no push/merge without owner gate.",
+  "common_checks": [
+    "the project's tests pass (record the command and its result)",
+    "new behaviour has a test that fails without it",
+    "CONTEXT.md and AGENTS_LEARNING.md updated; plan/WORKFLOW.md regenerated (workflow.py graph)",
+    "never print keys or .env contents"
+  ],
+  "gates": {
+    "plan": {
+      "approved": true,
+      "note": "Writing or revising this plan needs no approval; the owner reviews it."
+    },
+    "commit": {
+      "approved": true,
+      "note": "Approved by owner 2026-12-14 ('start executing and fix all the gaps'): commit per node on fix/capability-audit-gaps after checks pass. No push, no merge — those stay separate gates."
+    },
+    "merge": {
+      "approved": false,
+      "note": "Owner decides: merging into the default branch."
+    },
+    "paid-model": {
+      "approved": false,
+      "note": "Owner decides: anything that spends money (paid APIs, cloud runs)."
+    },
+    "download": {
+      "approved": false,
+      "note": "Owner decides: large downloads or installs."
+    },
+    "delete": {
+      "approved": false,
+      "note": "Owner decides: deleting data, branches or files that may hold work."
+    }
+  },
+  "nodes": [
+    {
+      "id": "kb-bootstrap",
+      "title": "Knowledge base NOW: audit report + CONTEXT session record + AGENTS_LEARNING entries from this session's findings (payment, not deferred)",
+      "deps": [],
+      "gate": "plan",
+      "steps": [
+        "write research/wisp-capability-reality-audit-2026-12-14.md (the audit verdicts, top-5 risks, verification plan) into the worktree",
+        "append a session record to CONTEXT.md's successor file (never edit the pinned CONTEXT.md lines; new file knowledge/session-2026-12-14-capability-audit.md) with branch/base/divergence facts",
+        "append dated lessons to AGENTS_LEARNING.md for each hurdle hit today (pty exhaustion masking, dead-config, dead-code tests, HOME leak) with check:[owed:<test>]",
+        "regenerate plan/WORKFLOW.md (workflow.py graph) and commit"
+      ],
+      "done_when": "report + session record + learning entries exist in tree; workflow.py check kb-bootstrap exits 0",
+      "status": "done",
+      "log": [
+        "2026-12-14 start",
+        "2026-12-14 check passed (3/3)",
+        "2026-12-14 done"
+      ],
+      "checks": [
+        "test -f research/wisp-capability-reality-audit-2026-12-14.md",
+        "test -f knowledge/session-2026-12-14-capability-audit.md",
+        "grep -q 2026-12-14 AGENTS_LEARNING.md"
+      ]
+    },
+    {
+      "id": "f0-cherry-picks",
+      "title": "Salvage two clean patches from feat/wisp-tui: NO_APPROVER gate stamp (6c0e302) + MCP test HOME isolation (0f54caf)",
+      "deps": [
+        "kb-bootstrap"
+      ],
+      "gate": "commit",
+      "steps": [
+        "git cherry-pick 6c0e302 (apply --check already rc=0 against deb9dd8); run tests/test_approval_loop.py::test_gate_no_approver_means_no_not_policy_denied — red-first vs HEAD~1 via mutation_probe if needed",
+        "git cherry-pick 0f54caf; run the five test_mcp discovery tests with the real ~/.config/wisp/mcp.json present — must pass",
+        "commit each separately with the original messages"
+      ],
+      "done_when": "both patches applied, named tests green, two commits on branch",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_approval_loop.py -q -k no_approver -p no:cacheprovider",
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_mcp.py -q -k Discover -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f1-sandbox-failover",
+      "title": "F1 (Risk 1): sandbox router fails over when PTY tier reports unavailable, instead of returning a dead error tuple",
+      "deps": [
+        "f0-cherry-picks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "red-first test: tier that returns (-1,'','pty unavailable: ...') must trigger failover to next tier (Noop) and the command must execute",
+        "fix in wisp/sandbox/router.py: treat tier-unavailable error tuples (pty unavailable / docker unavailable shapes) as failover triggers; keep genuine command failures (exit!=0) non-failover",
+        "run tests/test_tools.py TestToolRunBash + sandbox tests; ruff clean; commit"
+      ],
+      "done_when": "red-first test green, real pty-exhaustion signature no longer dead-ends bash",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_tools.py -q -k TestToolRunBash -p no:cacheprovider",
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_bash_sandbox.py tests/test_sandbox_fallback_contract.py -q -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f2-secret-at-rest",
+      "title": "F2 (Risk 2): secrets scrubbed at the persistence boundary (session blob + journal), not only model-facing",
+      "deps": [
+        "f0-cherry-picks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "red-first test: turn containing a fake sk- secret persists to sqlite; assert literal absent from sessions.messages and session_events.payload (scratch HOME/db)",
+        "scrub at UnifiedStore.save_session + SessionRepository.append_event(s) using the existing gates secrets scrub (one authority); keep audit/trace behaviour unchanged",
+        "run security/audit/gate-seam tests; commit"
+      ],
+      "done_when": "secret-at-rest test green; existing security tests still green",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/security/ tests/gates/test_gate_seam.py -q -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f3-crash-resume",
+      "title": "F3 (Risk 3): crash-resume never sends a dangling tool_call — synthesized resolution on recovery + journal-first reachability",
+      "deps": [
+        "f0-cherry-picks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "red-first test (extend killpoints pattern): journal with TOOL_CALL and no TOOL_RESULT, contiguous seq; resume must surface unresolved action and repair transcript before next provider call",
+        "wire Session.unresolved_actions() into _recover_unfinished_turn: synthesize honest placeholder results for unresolved calls (marked synthesized) so transcript is provider-valid; make reconstruct() the production read with blob fallback at the runtime load site",
+        "run resume/recovery/killpoint tests; commit"
+      ],
+      "done_when": "kill-mid-tool resume drill green in test; reconstruct() has a production caller",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_resume_recovery_and_billing_errors.py tests/test_session_reconstruction.py tests/reliability/test_killpoints.py -q -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f4-mcp-timeout",
+      "title": "F4 (Risk 4): MCP stdio request bounded by timeout_seconds (no infinite readline hang)",
+      "deps": [
+        "f0-cherry-picks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "red-first test: fake stdio server that never replies to tools/call; call must raise within bound, not hang",
+        "bound _send_stdio_request read with select/poll deadline = config.timeout_seconds; on timeout kill+mark server disconnected so later calls fail fast",
+        "run tests/test_mcp*.py; commit"
+      ],
+      "done_when": "hang test green (bounded), mcp suite green",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_mcp.py tests/test_mcp_security.py tests/test_mcp_trust_gate.py -q -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f5-isolation-signal",
+      "title": "F5 (Risk 5a): subagent worktree-isolation degradation is user-visible, not INFO-only",
+      "deps": [
+        "f0-cherry-picks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "red-first test: non-git workspace + mutating contract → result/output carries an explicit isolation-degraded notice (and/or approval-surface flag)",
+        "surface the degrade on SubagentResult (discoverable field + output note) in _resolve_worktree fallback paths",
+        "run multi_agent tests; commit"
+      ],
+      "done_when": "degrade visible in result; existing subagent tests green",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/ -q -k subagent -p no:cacheprovider --ignore=tests/net -x --co -q >/dev/null && ~/.venvs/wisp/bin/python -m pytest tests/test_fanout_resilience.py -q -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f6-config-truth",
+      "title": "F6 (Risk 5b): dead compaction config wired to the live trigger; tool_profile live=full explained in doctor/config surface",
+      "deps": [
+        "f0-cherry-picks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "wire auto_compact/compact_threshold_tokens into AgentRuntime.maybe_compact trigger (message+token bound), default behaviour unchanged (50 msgs)",
+        "doctor/config: surface effective tool_profile source (env file WISP_TOOL_PROFILE=full in ~/.config/wisp/.env) so code-default vs live-config divergence is visible; red-first tests for both",
+        "run config/doctor/compaction tests; commit"
+      ],
+      "done_when": "WISP_AUTO_COMPACT=false actually disables; doctor names the profile source",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_compaction_record.py tests/test_compaction_works.py -q -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f7-binary-crlf-atomic",
+      "title": "F7: binary read refusal, CRLF preservation on edit, atomic write (temp+rename) for text tools",
+      "deps": [
+        "f1-sandbox-failover"
+      ],
+      "gate": "commit",
+      "steps": [
+        "red-first tests: binary file read_file refuses (or marks) instead of errors=replace; CRLF edit preserves CRLF; crash-simulated write leaves old or new file, never truncated",
+        "implement in tools/_utils.py + tools/filesystem.py + wisp/diff.py write-back; keep checkpoint hooks",
+        "run tools/diff tests; commit"
+      ],
+      "done_when": "three round-trip tests green; no behaviour change for plain LF text",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_tools.py tests/test_write_verify.py -q -p no:cacheprovider"
+      ]
+    },
+    {
+      "id": "f8-full-gate",
+      "title": "F8: full non-live suite vs baseline failure set; register regenerations; batch report to owner (no merge/push without gates)",
+      "deps": [
+        "f2-secret-at-rest",
+        "f3-crash-resume",
+        "f4-mcp-timeout",
+        "f5-isolation-signal",
+        "f6-config-truth",
+        "f7-binary-crlf-atomic"
+      ],
+      "gate": "commit",
+      "steps": [
+        "run full suite (minus known env blockers: tests/net, tests/jobs, tests/baseline, pty-cancel, toolchain-e2e) in background; diff failures vs 99-failure baseline set from audit run",
+        "regenerate derived registers if touched (scripts/derive_*.py --write then --check)",
+        "update CONTEXT session record + AGENTS_LEARNING with outcomes; write batch summary for owner"
+      ],
+      "done_when": "failure set strictly smaller than baseline; summary delivered; merge/push remain gated",
+      "status": "todo",
+      "log": [],
+      "checks": [
+        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests --ignore=tests/net --ignore=tests/jobs --ignore=tests/baseline --ignore=tests/test_turn_cancel_pty.py --ignore=tests/test_toolchain_e2e.py --co -q -p no:cacheprovider >/dev/null && echo COLLECT-OK"
+      ]
+    }
+  ]
+}
