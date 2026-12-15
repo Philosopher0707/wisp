@@ -1090,3 +1090,13 @@ Search: review-fix, legacy MCP signature, strict decode mutation guard, latin-1 
 - **Config truth.** Token estimate includes tool_calls name/arguments (review-fix 8); `compact_keep_recent` schema prose now states the upper-bound semantics. `setting_source` reports keys loaded from ~/.config/wisp/.env as "env file" via `LOADED_ENV_FILE_KEYS` (review-fix 12).
 - **Isolation note.** Results/output carry generic `ISOLATION_DEGRADED_NOTE`; raw git exceptions with local paths stay in logs only (review-fix 10).
 - **Checked:** `tests/test_text_tools_binary_crlf_atomic.py`, `tests/test_mcp_stdio_timeout.py`, `tests/test_config_truth.py`, `tests/test_sandbox_failover_pty_unavailable.py`, `tests/test_subagent_isolation_degraded.py`, register pins (154 passed in the pin set).
+
+## F9 (2026-12-15): one over-long tool name 400s every request — guard the name, not just the sender
+
+Search: skill__ length 64, got71, auto-skill slug cap, MAX_SKILL_SLUG_LENGTH, provider function name limit, _provider_tools drop.
+
+- **What happened.** `wisp repl` (model `meta/muse-ember-1.1:free` via OpenRouter) failed EVERY turn before any output: `'`name` must be at most 64 characters, got71`. Auto-captured skill `auto-read-the-rsi-research-laltest-md-file-and-propose-some-arch` (64 chars, `~/.wisp/skills/auto/`) advertised as `skill__<slug>` = 71 chars. Built-ins max 22, real skills max 38 — the auto-captured ones were never measured.
+- **Cause.** Three compounding gaps: (1) `capture_resolved_skill` slugified a 60-char task head with no length cap (`skill_capture.py:205`); (2) `SkillExtension.tools()` interpolated `skill__{name}` with no length check — unlike the MCP path, which already refuses names over 64 (`_WIRE_NAME` in `wisp/mcp/manager.py`); (3) nothing downstream re-checked provider-bound schemas, so one poisoned name rejected the whole tools array (400) before the model ever spoke.
+- **Rule now.** Slugify caps at 57 (`MAX_SKILL_SLUG_LENGTH` — `skill__` prefix + slug = 64). `SkillExtension.tools()` refuses over-long wire names with a warning. `_provider_tools()` drops any schema over 64 chars from ANY source as the last gate. Contract: every name offered to a provider fits `[a-zA-Z0-9_-]{1,64}` — measured at the boundary, not assumed.
+- **Evidence.** Live `ExtensionHost` replica at HOME: 2 skills over the limit (71, 69 chars). `tests/test_skill_tool_name_length.py` 10 passed; red-on-base (`cadc9a8`, import shimmed): 7 failed / 3 passed — failures are behavioral (slug 200 chars, name advertised, schema kept), not import errors. Affected suites (capture/extensions/skills/tool-surface, 10 files): 300 passed.
+- **Checked:** `tests/test_skill_tool_name_length.py` [checked: tests/test_skill_tool_name_length.py]

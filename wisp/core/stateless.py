@@ -356,6 +356,16 @@ def validate_tool_message_provenance(
 _SUBAGENT_EXCLUDED_TOOL_PREFIXES: tuple[str, ...] = ("skill__",)
 
 
+#: Provider function names must fit ``[a-zA-Z0-9_-]{1,64}`` (OpenAI-compatible
+#: APIs, and Meta models via gateways in particular). One over-long name in
+#: the tools array makes the provider reject the WHOLE request with 400
+#: before any model output — so ``_provider_tools`` drops any schema whose
+#: name exceeds the bound and logs it. The MCP and skill extensions refuse
+#: their own over-long names at advertisement; this is the last gate, so no
+#: plugin or foreign extension can break every turn the same way.
+MAX_PROVIDER_TOOL_NAME_LENGTH = 64
+
+
 def _tool_schema_name(schema: Any) -> str:
     """A provider tool schema's name, whichever shape (OpenAI function, or flat) carries it."""
     if isinstance(schema, dict):
@@ -1435,6 +1445,20 @@ class WispAgentCore:
         if profile_names is not None:
             builtin = self._builtin_tool_names()
             tools = [t for t in tools if _tool_schema_name(t) not in builtin or _tool_schema_name(t) in profile_names]
+        # Last gate before the provider call: a tool name over the provider's
+        # 64-char function-name limit would 400 the entire request, so drop
+        # (and log) any such schema instead — the rest of the turn proceeds.
+        _kept: list[dict[str, Any]] = []
+        for _t in tools:
+            _n = _tool_schema_name(_t)
+            if len(_n) > MAX_PROVIDER_TOOL_NAME_LENGTH:
+                logger.warning(
+                    "Dropping tool schema %r (%d chars) before the provider call: "
+                    "provider function names are capped at %d chars",
+                    _n, len(_n), MAX_PROVIDER_TOOL_NAME_LENGTH)
+                continue
+            _kept.append(_t)
+        tools = _kept
 
         # 13-I2 capability partition: host-owned visibility filter over
         # provider-bound schemas. Flag OFF (default) preserves the exact

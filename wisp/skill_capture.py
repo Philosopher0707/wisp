@@ -83,8 +83,16 @@ class SkillSuggestion:
     occurrences: int
 
 
+#: Provider function names are capped at 64 chars ([a-zA-Z0-9_-]{1,64}; the
+#: same bound MCP wire names use). A skill's wire name is ``skill__<slug>``
+#: (7-char prefix), so the slug budget is 57. A longer slug advertised as a
+#: tool makes the WHOLE tools array reject (400) before any model output.
+MAX_SKILL_SLUG_LENGTH = 57
+
+
 def _slugify(name: str) -> str:
     slug = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
+    slug = slug[:MAX_SKILL_SLUG_LENGTH].rstrip("-")
     return slug or "captured-skill"
 
 

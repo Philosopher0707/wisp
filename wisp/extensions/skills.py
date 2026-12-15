@@ -11,6 +11,14 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+#: Provider function names must fit ``[a-zA-Z0-9_-]{1,64}``. A skill's wire
+#: name is ``skill__<slug>`` (7-char prefix), so slugs over 57 chars cannot be
+#: advertised: one over-long name makes the whole tools array reject (400)
+#: before any model output. The MCP path already refuses such names; this
+#: keeps the skill path to the same contract.
+MAX_ADVERTISED_TOOL_NAME = 64
+_SKILL_WIRE_PREFIX = "skill__"
+
 
 class SkillExtension:
     """Extension adapter for the skill system."""
@@ -50,10 +58,17 @@ class SkillExtension:
             try:
                 if not getattr(skill, "model_invocable", True):
                     continue
+                wire_name = f"skill__{skill.name}"
+                if len(wire_name) > MAX_ADVERTISED_TOOL_NAME:
+                    logger.warning(
+                        "Skill %r is not advertised: its tool name %r is %d chars "
+                        "(provider limit %d) — rename the skill directory / frontmatter name",
+                        skill.name, wire_name, len(wire_name), MAX_ADVERTISED_TOOL_NAME)
+                    continue
                 tools.append({
                     "type": "function",
                     "function": {
-                        "name": f"skill__{skill.name}",
+                        "name": wire_name,
                         "description": skill.description,
                         "parameters": {
                             "type": "object",
