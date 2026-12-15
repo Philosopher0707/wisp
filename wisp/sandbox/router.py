@@ -30,6 +30,8 @@ from wisp.sandbox import (
     SandboxProvider,
     TierUnavailable,
     resolve_sandbox_cwd,
+    sandbox_network,
+    sandbox_network_allowance,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,6 +86,46 @@ def _clean_pty_output(raw: bytes) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+
+# NOTE: no ip6 localhost allow -- tested live 2026-12-15: adding it
+# makes even IPv4 loopback fail (deny wins for the whole operation).
+# IPv4 localhost is sufficient for local servers; IPv6 loopback
+# is denied by the default deny, which is the safe direction.
+_PTY_LOOPBACK_PROFILE = (
+    "(version 1)\n"
+    "(allow default)\n"
+    "(deny network-outbound)\n"
+    '(allow network-outbound (remote ip "localhost:*"))\n'
+)
+
+
+def _pty_network_profile() -> str | None:
+    """Seatbelt profile restricting the PTY tier to loopback, or None.
+
+    The PTY tier is a host process: without a profile it inherits the
+    host network wholesale, so "no egress" was unenforceable there —
+    network worked only by accident, with no operator switch. Under the
+    fail-closed default allowance (``"loopback"``) the child runs under
+    ``sandbox-exec`` denying non-loopback outbound connections; an
+    explicit ``WISP_SANDBOX_NETWORK=bridge`` (or named network) opens
+    egress and no profile is applied. Where seatbelt is unavailable the
+    tier degrades to the host network *with a warning* rather than
+    failing the command -- the same degradation the tier already
+    accepts for rlimits on non-POSIX, and never silent.
+    """
+    if sandbox_network_allowance() != "loopback":
+        return None
+    import shutil as _shutil
+
+    if _shutil.which("sandbox-exec") is None:
+        logger.warning(
+            "PTY sandbox: seatbelt (sandbox-exec) unavailable — "
+            "loopback-only network cannot be enforced on this tier"
+        )
+        return None
+    return _PTY_LOOPBACK_PROFILE
+
+
 class PtySandbox(SandboxProvider):
     """Local isolated PTY: middle tier between Docker and raw host exec.
 
@@ -95,6 +137,7 @@ class PtySandbox(SandboxProvider):
 
     def __init__(self, workspace: str):
         self.workspace = os.path.abspath(workspace)
+        self.network_allowance = sandbox_network_allowance()
 
     @property
     def name(self) -> str:
@@ -131,8 +174,12 @@ class PtySandbox(SandboxProvider):
             raise TierUnavailable(f"pty unavailable: {exc}") from exc
         proc: subprocess.Popen[bytes] | None = None
         try:
+            argv = ["bash", "-c", command]
+            profile = _pty_network_profile()
+            if profile is not None:
+                argv = ["sandbox-exec", "-p", profile, *argv]
             proc = subprocess.Popen(
-                ["bash", "-c", command],
+                argv,
                 stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.STDOUT,
                 cwd=workdir, env=env, preexec_fn=_pty_preexec,
             )
@@ -232,7 +279,7 @@ class SandboxRouter:
                  tiers: Sequence[SandboxProvider] | None = None):
         self.workspace = os.path.abspath(workspace)
         self.tiers: list[SandboxProvider] = list(tiers) if tiers is not None else [
-            DockerSandbox(self.workspace),
+            DockerSandbox(self.workspace, network=sandbox_network()),
             PtySandbox(self.workspace),
             NoopSandbox(self.workspace),
         ]

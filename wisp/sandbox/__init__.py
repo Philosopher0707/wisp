@@ -184,6 +184,20 @@ def sandbox_network() -> str:
     return os.environ.get("WISP_SANDBOX_NETWORK", "").strip() or "none"
 
 
+def sandbox_network_allowance() -> str:
+    """The network the operator has granted the sandbox: ``"loopback"`` or ``"full"``.
+
+    One authority for every tier. ``sandbox_network()`` stays the Docker
+    spelling (``"none"``/``"bridge"``/named); this translates it for tiers
+    that have no Docker network flag: the PTY tier is a host process, so
+    "none" can only mean *loopback only* (a seatbelt profile denies
+    non-loopback outbound), and any named/bridge value opens egress.
+
+    Fail-closed: unset, blank, or the literal ``none`` all mean loopback.
+    """
+    return "loopback" if sandbox_network() == "none" else "full"
+
+
 #: The **one** vocabulary for "the operator does not want confinement".
 #:
 #: Every surface asks `sandbox_mode()`; none re-spells this set. That is why the function exists.

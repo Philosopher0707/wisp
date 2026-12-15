@@ -744,6 +744,45 @@ def safe_getcwd() -> str:
     return tempfile.gettempdir()
 
 
+def resolve_workspace(start: str | None = None) -> str:
+    """Promote a launch directory inside a git repo to the repo root.
+
+    ``wisp`` must work launched from any directory. The bare cwd fails
+    twice: launched from a subdirectory, the subdir became the workspace
+    and the rest of the project was unreachable; launched from a
+    non-repo parent holding many repos (``~/active``), the parent became
+    the workspace and scans/test collection sprawled across every child
+    project. Promoting to the git toplevel fixes the first; the second
+    stays the launch dir (there is no single project to promote to) --
+    launch inside the project instead.
+
+    No repo, no git binary, or any doubt: the start directory itself,
+    unchanged. Never raises -- workspace resolution must not crash
+    startup. Callers pass an *explicit* workspace through untouched;
+    this promotion applies only to the implicit cwd default.
+    """
+    start = start or safe_getcwd()
+    try:
+        import shutil
+        import subprocess
+
+        git = shutil.which("git")
+        if not git or not Path(start).is_dir():
+            return start
+        out = subprocess.run(
+            [git, "rev-parse", "--show-toplevel"],
+            cwd=start, capture_output=True, text=True, timeout=5,
+        )
+        if out.returncode != 0:
+            return start
+        top = out.stdout.strip()
+        if top and Path(top).is_dir():
+            return str(Path(top).resolve())
+    except Exception:
+        pass
+    return start
+
+
 
 # ── Resolved config ──────────────────────────────────────────────────
 
@@ -981,8 +1020,12 @@ class WispConfig:
         # eagerly — when the env/config pins a workspace we must never touch
         # the filesystem, and getcwd() itself can raise PermissionError.
         ws_setting = get_setting("workspace")
+        # Explicit workspace wins verbatim (never promoted: an operator
+        # who pins a subdir means that subdir). The implicit default is
+        # the launch dir promoted to its git root, so `wisp` launched
+        # from any subdirectory works on the whole project.
         object.__setattr__(self, "workspace",
-            ws_setting if ws_setting else safe_getcwd())
+            ws_setting if ws_setting else resolve_workspace())
         # Auto-approve tool calls (default FALSE — require explicit opt-in).
         # When false, every mutating tool call triggers an approval_request
         # event and the transport layer must confirm before execution.

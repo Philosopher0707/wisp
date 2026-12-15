@@ -2667,3 +2667,16 @@ drift from its record. That pattern came from the audit's own decay (§0e).
 Memory: `.workbuddy-ai/memory/2026-09-18.md` (Phases 1–9) and
 `.workbuddy-ai/memory/2026-09-20.md` (Phase 10 — all four findings, the
 inventory work, and the environment lessons).
+
+## F10 any-dir + sandbox network (2026-12-15)
+
+`resolve_workspace()` in `wisp/config.py`: the implicit workspace default
+is now the launch dir promoted to its git toplevel; explicit
+env/config/`-w` wins verbatim and is never promoted. `sandbox_network_allowance()`
+in `wisp/sandbox/__init__.py` is the one network authority: default
+fail-closed loopback-only (PTY tier under a seatbelt profile,
+`_PTY_LOOPBACK_PROFILE` in `wisp/sandbox/router.py`; Docker
+`--network none`); `WISP_SANDBOX_NETWORK=bridge` (or named) opens egress
+on every tier. Live matrix measured: default loopback OK / external
+blocked; bridge external 200. Tests:
+`tests/test_workspace_resolution.py`, `tests/test_sandbox_network.py`.

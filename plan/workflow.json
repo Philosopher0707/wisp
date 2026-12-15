@@ -316,6 +316,40 @@
       "checks": [
         "~/.venvs/wisp/bin/python -m pytest tests/test_skill_tool_name_length.py -q"
       ]
+    },
+    {
+      "id": "f10-anydir-network",
+      "title": "Any-dir launch + sandbox network: git-root workspace resolution and WISP_SANDBOX_NETWORK across all tiers (loopback fail-closed)",
+      "deps": [
+        "f9-skill-tool-name-length"
+      ],
+      "status": "in_progress",
+      "gate": "none",
+      "done_when": "resolve_workspace promotes subdir launches to git root (explicit workspace never promoted); sandbox_network_allowance gates every tier (default loopback-only seatbelt on PTY, --network none on Docker; bridge opens egress); live matrix measured on this machine; regression tests red-on-base; AGENTS_LEARNING entry; merged to wisp-global",
+      "steps": [
+        {
+          "id": "fix",
+          "text": "resolve_workspace on implicit default only; sandbox_network_allowance + PTY seatbelt loopback profile + router Docker network pass-through, with tests",
+          "status": "pending"
+        },
+        {
+          "id": "verify",
+          "text": "live seatbelt matrix (loopback ok / external blocked / bridge 200), subdir launch resolves repo root, key suites green, ruff clean",
+          "status": "pending"
+        },
+        {
+          "id": "ship",
+          "text": "learning entry, commit, fast-forward merge to wisp-global, live re-check via ~/.local/bin/wisp",
+          "status": "pending"
+        }
+      ],
+      "log": [
+        "2026-12-15 start",
+        "2026-12-15 check passed (1/1)"
+      ],
+      "checks": [
+        "~/.venvs/wisp/bin/python -m pytest tests/test_workspace_resolution.py tests/test_sandbox_network.py -q"
+      ]
     }
   ]
 }
