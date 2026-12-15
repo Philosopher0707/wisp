@@ -323,7 +323,7 @@
       "deps": [
         "f9-skill-tool-name-length"
       ],
-      "status": "in_progress",
+      "status": "done",
       "gate": "none",
       "done_when": "resolve_workspace promotes subdir launches to git root (explicit workspace never promoted); sandbox_network_allowance gates every tier (default loopback-only seatbelt on PTY, --network none on Docker; bridge opens egress); live matrix measured on this machine; regression tests red-on-base; AGENTS_LEARNING entry; merged to wisp-global",
       "steps": [
@@ -345,7 +345,8 @@
       ],
       "log": [
         "2026-12-15 start",
-        "2026-12-15 check passed (1/1)"
+        "2026-12-15 check passed (1/1)",
+        "2026-12-15 done"
       ],
       "checks": [
         "~/.venvs/wisp/bin/python -m pytest tests/test_workspace_resolution.py tests/test_sandbox_network.py -q"
