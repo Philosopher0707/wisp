@@ -7,9 +7,8 @@ import logging
 from pathlib import Path
 
 from wisp.tools._utils import (
-    _looks_binary,
+    _existing_text_or_refuse,
     _resolve_path,
-    _safe_read_bytes,
     _safe_read_text,
     _safe_write_text,
     _validate_string,
@@ -119,22 +118,19 @@ def tool_write_file(path: str = "", workspace: str = "", content: str = "", file
         holder = lock_info.get("agent", "unknown") if lock_info else "unknown"
         raise ToolError(f"File {path} is locked by {holder}. Wait or coordinate before editing.")
 
-    # ── Binary guard (F7): never overwrite a binary file with text ──
-    # The old code caught the read failure, skipped the diff, and wrote
-    # anyway — destroying the binary. Refuse before any mutation (and
-    # before the checkpoint, so no stale snapshot is created).
+    # ── Text guard (review-fix 2): never overwrite non-UTF-8/binary with text.
+    # The old code caught the read failure, skipped the diff, and wrote anyway.
+    # Strict-decode the whole existing file before checkpoint/mutation; a
+    # NUL-free binary or latin-1 file is refused here even though read_file can
+    # display latin-1 safely.
     if full_path.is_file():
         try:
-            _existing, _ = _safe_read_bytes(path, workspace)
-        except ToolError:
-            raise
-        except Exception:
-            _existing = b""
-        if _looks_binary(_existing):
+            _existing_text_or_refuse(path, workspace, encoding="utf-8")
+        except ToolError as exc:
             raise ToolError(
-                f"Refusing to overwrite binary file with text: {path}. "
-                f"Use run_bash (e.g. cp/dd) if replacing binary content is intended."
-            )
+                f"Refusing to overwrite non-UTF-8/binary file with text: {path}. "
+                f"Use run_bash (e.g. cp/dd) if replacing its bytes is intended. ({exc})"
+            ) from exc
 
     # ── Checkpoint (GH#15): stash pre-mutation content for rewind ──
     from wisp.tools.checkpoints import get_checkpoint_store, snapshot_before_mutation
@@ -148,8 +144,7 @@ def tool_write_file(path: str = "", workspace: str = "", content: str = "", file
             try:
                 old_content = _safe_read_text(path, workspace, encoding="utf-8")
             except Exception:
-                pass  # Unreadable (permissions/decode) — skip diff. Binary
-                # was refused above, so this no longer destroys binaries.
+                pass  # Unreadable for diff only; mutation safety was already established by the strict guard above.
 
         full_path.parent.mkdir(parents=True, exist_ok=True)
         _safe_write_text(path, workspace, content, encoding="utf-8")
@@ -241,19 +236,15 @@ def tool_edit_file(path: str, workspace: str, old_text: str, new_text: str, file
         holder = lock_info.get("agent", "unknown") if lock_info else "unknown"
         raise ToolError(f"File {path} is locked by {holder}. Wait or coordinate before editing.")
 
-    # ── Binary guard (F7): editing binary as text corrupts it silently ──
+    # ── Text guard (review-fix 2): editing non-UTF-8/binary as UTF-8 corrupts it.
     if full_path.is_file():
         try:
-            _existing, _ = _safe_read_bytes(path, workspace)
-        except ToolError:
-            raise
-        except Exception:
-            _existing = b""
-        if _looks_binary(_existing):
+            _existing_text_or_refuse(path, workspace, encoding="utf-8")
+        except ToolError as exc:
             raise ToolError(
-                f"Refusing to edit binary file as text: {path}. "
-                f"Use run_bash for binary content."
-            )
+                f"Refusing to edit non-UTF-8/binary file as text: {path}. "
+                f"Use run_bash for its bytes. ({exc})"
+            ) from exc
 
     # ── Checkpoint (GH#15): stash pre-mutation content for rewind ──
     from wisp.tools.checkpoints import get_checkpoint_store, snapshot_before_mutation
@@ -348,19 +339,15 @@ def tool_edit_file_multi(path: str, workspace: str, edits: list[dict], file_lock
         holder = lock_info.get("agent", "unknown") if lock_info else "unknown"
         raise ToolError(f"File {path} is locked by {holder}. Wait or coordinate before editing.")
 
-    # ── Binary guard (F7): editing binary as text corrupts it silently ──
+    # ── Text guard (review-fix 2): editing non-UTF-8/binary as UTF-8 corrupts it.
     if full_path.is_file():
         try:
-            _existing, _ = _safe_read_bytes(path, workspace)
-        except ToolError:
-            raise
-        except Exception:
-            _existing = b""
-        if _looks_binary(_existing):
+            _existing_text_or_refuse(path, workspace, encoding="utf-8")
+        except ToolError as exc:
             raise ToolError(
-                f"Refusing to edit binary file as text: {path}. "
-                f"Use run_bash for binary content."
-            )
+                f"Refusing to edit non-UTF-8/binary file as text: {path}. "
+                f"Use run_bash for its bytes. ({exc})"
+            ) from exc
 
     # ── Checkpoint (GH#15): stash pre-mutation content for rewind ──
     from wisp.tools.checkpoints import get_checkpoint_store, snapshot_before_mutation

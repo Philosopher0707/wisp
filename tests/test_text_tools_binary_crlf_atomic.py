@@ -55,6 +55,39 @@ def test_write_file_over_binary_refuses(ws):
         tool_write_file("blob.bin", ws, content="now text")
 
 
+def test_write_and_edit_refuse_nul_free_binary(ws):
+    """Review-fix 2: NUL absence in the first 8 KiB is not text safety."""
+    payload = bytes(range(1, 32)) + b"\xff\xfe\xfd binary without nul"
+    _write_bytes(ws, "nulfree.bin", payload)
+    with pytest.raises(ToolError, match="binary"):
+        tool_write_file("nulfree.bin", ws, content="now text")
+    with pytest.raises(ToolError, match="binary"):
+        tool_edit_file("nulfree.bin", ws, old_text="binary", new_text="x")
+    assert open(os.path.join(ws, "nulfree.bin"), "rb").read() == payload
+
+
+def test_read_latin1_warns_but_edit_and_write_refuse(ws):
+    """Review-fix 3: reading legacy text is useful; mutating it as UTF-8 is not."""
+    _write_bytes(ws, "legacy.txt", "caf\xe9 \x93quoted\x94\n".encode("latin-1"))
+    out = tool_read_file("legacy.txt", ws)
+    assert "not valid UTF-8" in out
+    assert "café" in out
+    with pytest.raises(ToolError, match="binary"):
+        tool_edit_file("legacy.txt", ws, old_text="café", new_text="cafe")
+    with pytest.raises(ToolError, match="binary"):
+        tool_write_file("legacy.txt", ws, content="cafe\n")
+
+
+def test_compute_edit_diff_refuses_binary_preview(ws):
+    """Review-fix 7: preview shares apply's strict failure shape."""
+    from wisp.diff import EditOp, compute_edit_diff
+
+    _write_bytes(ws, "preview.bin", b"valid prefix \xff\xfe binary")
+    result = compute_edit_diff("preview.bin", [EditOp(old_text="valid", new_text="x")], ws)
+    assert result.success is False
+    assert "binary" in result.error
+
+
 def test_text_files_still_work(ws):
     tool_write_file("a.txt", ws, content="hello world\n")
     out = tool_read_file("a.txt", ws)

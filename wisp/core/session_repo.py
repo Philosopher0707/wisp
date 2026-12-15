@@ -22,13 +22,12 @@ logger = logging.getLogger(__name__)
 
 
 def _scrub_payload(payload: dict) -> dict:
-    """Scrub a journal payload at the write boundary (F2): the journal is a
-    persistence store like the blob, so the same one authority applies.
-    The replay digest is computed by the runtime over the *live* messages
-    before journaling; scrubbing the persisted copy can therefore make a
-    later replay diverge from the recorded digest on turns that carried a
-    secret — that divergence fails closed (blob fallback), which is the
-    correct outcome for a secret-bearing turn.
+    """Scrub a journal payload at the write boundary (F2).
+
+    Review-fix 4: the turn-end replay digest is computed over this same
+    scrubbed projection (see ``AgentRuntime.run_turn``), so a secret-bearing
+    turn no longer diverges merely because persistence redacted it. Divergence
+    remains the correct fail-closed outcome for a genuinely inconsistent log.
     """
     from wisp.core.tool_result_guard import scrub_record
 
@@ -178,12 +177,15 @@ class SessionRepository:
         `_gap` is True when the journal is missing events, which means any
         journal-only record absent from `_journal` is **unrecoverable**.
         """
-        source = self.reconstruction_source(session_id)
+        # Review-fix 9: replay once and decide from that one Session object.
+        # The old shape called reconstruction_source() (a full replay) and then
+        # load_session() again (a second full replay) on every resume.
+        replayed = self.load_session(session_id)
+        blob = self._store.load_session(session_id) or {}
+        source = self._source_for(replayed, blob)
         if source == "none":
             return None
 
-        blob = self._store.load_session(session_id) or {}
-        replayed = self.load_session(session_id)
         # Read once, used by both paths: the journal-only records are a property
         # of the journal, not of which transcript won.
         records = (replayed.journal_records() if replayed is not None
@@ -248,10 +250,16 @@ class SessionRepository:
            truncated session and look authoritative doing it.
         """
         replayed = self.load_session(session_id)
+        return self._source_for(replayed, self._store.load_session(session_id))
+
+    @staticmethod
+    def _source_for(replayed, blob) -> str:
+        """Shared M4 decision used by both ``reconstruct`` and
+        ``reconstruction_source`` so the expensive replay happens once."""
         if replayed is not None and not replayed.gap_detected and any(
                 str(m.get("role")) != "user" for m in replayed.messages):
             return "journal"
-        if self._store.load_session(session_id) is not None:
+        if blob is not None:
             return "blob"
         return "none"
 

@@ -360,25 +360,16 @@ def _looks_binary(raw: bytes) -> bool:
 
     NUL is the one byte that essentially never occurs in text the tools
     handle (source, config, markdown — even UTF-16 text announces itself
-    with NULs immediately). Deliberately conservative: invalid UTF-8 alone
-    is *not* called binary here, because latin-1/config files with stray
-    high bytes are common and ``errors="replace"`` already made them
-    readable; the strict-decode refusal below is what protects them from
-    being silently corrupted by a later edit.
+    with NULs immediately). This is only an early signal for reads. Mutation
+    guards must not stop here: NUL-free binary can pass this sniff, so
+    write/edit refuse anything that is not strict-decodable text instead
+    (see ``_existing_text_or_refuse``).
     """
     return b"\x00" in raw[:8192]
 
 
-def _safe_read_text(path: str, workspace: str, *, encoding: str = "utf-8") -> str:
-    """Read and decode file text using TOCTOU-safe I/O.
-
-    F7: strict decode. The old ``errors="replace"`` handed binary content
-    to the model as replacement-char text, and a following edit re-encoded
-    those replacements — silently corrupting the file. Undecodable or
-    NUL-bearing content is now refused with a ``binary`` ToolError; callers
-    that must round-trip bytes use ``_safe_read_bytes`` instead.
-    """
-    raw, resolved = _safe_read_bytes(path, workspace)
+def _decode_text_strict(raw: bytes, resolved, *, encoding: str = "utf-8") -> str:
+    """Decode established text bytes, or refuse with the shared binary error."""
     if _looks_binary(raw):
         raise ToolError(f"Refusing to read binary file as text: {resolved}")
     try:
@@ -388,20 +379,47 @@ def _safe_read_text(path: str, workspace: str, *, encoding: str = "utf-8") -> st
             f"Refusing to decode {resolved} as {encoding} text "
             f"(binary or non-{encoding} content): {e}"
         ) from e
-def _safe_open_write(path: str, workspace: str):
-    """Open a file for writing with TOCTOU-safe flags.
 
-    Uses O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW.
-    If the resolved path is a symlink, the open fails with ELOOP.
+
+def _existing_text_or_refuse(path: str, workspace: str, *, encoding: str = "utf-8") -> str | None:
+    """Return existing file text for a mutation path, or None when absent.
+
+    Review-fix 2: the mutation authority is strict decodability of the whole
+    existing file, not merely NUL absence in an 8 KiB sample. A ToolError from
+    the safe read propagates (symlink/permission failures stay loud); any other
+    unexpected read failure also fails closed rather than treating unreadable
+    bytes as an empty/new file.
     """
-    resolved = _resolve_path(path, workspace)
+    raw, resolved = _safe_read_bytes(path, workspace)
+    return _decode_text_strict(raw, resolved, encoding=encoding)
+
+
+def _safe_read_text(path: str, workspace: str, *, encoding: str = "utf-8") -> str:
+    """Read and decode file text using TOCTOU-safe I/O.
+
+    NUL-bearing content is binary and refused. Non-UTF-8 text is returned via
+    a latin-1 fallback with a warning prefix: reading it is useful and does not
+    mutate bytes, whereas re-encoding that fallback through write/edit would
+    corrupt it — mutation paths therefore use ``_existing_text_or_refuse`` and
+    remain strict. Callers that must round-trip bytes use
+    ``_safe_read_bytes`` instead.
+    """
+    raw, resolved = _safe_read_bytes(path, workspace)
+    if _looks_binary(raw):
+        raise ToolError(f"Refusing to read binary file as text: {resolved}")
     try:
-        fd = os.open(str(resolved), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
-    except OSError as e:
-        if getattr(e, "errno", 0) == getattr(os, "ELOOP", 62):
-            raise ToolError(f"TOCTOU blocked: {resolved} was replaced by a symlink")
-        raise ToolError(f"Cannot open {resolved} for write: {e}")
-    return fd, resolved
+        return raw.decode(encoding)
+    except UnicodeDecodeError:
+        logger.warning(
+            "File %s is not valid %s; returning latin-1 fallback for reading only "
+            "(edit/write will refuse it rather than corrupt it)",
+            resolved, encoding,
+        )
+        return (
+            "[Warning: this file is not valid UTF-8; shown decoded as latin-1. "
+            "Editing it as UTF-8 would corrupt bytes, so edit/write refuse it.]\n"
+            + raw.decode("latin-1")
+        )
 def _safe_write_bytes(path: str, workspace: str, content: bytes):
     """Write bytes atomically using TOCTOU-safe fd-based I/O (F7).
 
@@ -416,12 +434,27 @@ def _safe_write_bytes(path: str, workspace: str, content: bytes):
 
     Returns the resolved Path.
     Raises ToolError on I/O failure.
+
+    Trade-off (review-fix 6): ``os.replace`` gives the target a new inode, so
+    hard links to the old file keep the old content and file watchers see a
+    replace rather than an in-place modification. That is the price of
+    crash-atomicity and is intentional here.
     """
     resolved = _resolve_path(path, workspace)
     parent = str(resolved.parent)
     os.makedirs(parent, exist_ok=True)
     try:
-        mode = resolved.stat().st_mode & 0o7777 if resolved.exists() else 0o644
+        if resolved.exists():
+            mode = resolved.stat().st_mode & 0o7777
+        else:
+            # Review-fix 6: a new file inherits the process umask instead of a
+            # blanket 0644. mkstemp creates 0600, so apply 0666 & ~umask before
+            # rename. (Reading umask is not atomic in a threaded process, but
+            # this matches the open()-with-createmode semantics closely enough
+            # and avoids widening a restrictive operator umask.)
+            current_umask = os.umask(0)
+            os.umask(current_umask)
+            mode = 0o666 & ~current_umask
     except OSError:
         mode = 0o644
     tmp_fd = None

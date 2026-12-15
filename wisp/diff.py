@@ -741,7 +741,19 @@ def compute_edit_diff(
                 error=f"File not found: {path}",
             )
 
-        raw_content = file_path.read_text(encoding="utf-8", errors="replace")
+        # Review-fix 7: preview must use the same strict shape as apply; a
+        # binary/non-UTF-8 file is not previewable as an editable text diff.
+        raw_bytes = file_path.read_bytes()
+        from wisp.tools._utils import _decode_text_strict
+
+        try:
+            raw_content = _decode_text_strict(raw_bytes, file_path)
+        except Exception as exc:
+            return EditResult(
+                success=False,
+                path=path,
+                error=f"Refusing to preview edit for non-UTF-8/binary file: {path}. ({exc})",
+            )
         _, content = strip_bom(raw_content)
         normalized = normalize_to_lf(content)
 
@@ -804,22 +816,15 @@ def apply_edit_with_diff(
         # silently corrupting the file. Refuse with the same vocabulary as
         # _safe_read_text so tool callers see one failure shape.
         raw_bytes = file_path.read_bytes()
-        from wisp.tools._utils import _looks_binary
+        from wisp.tools._utils import _decode_text_strict
 
-        if _looks_binary(raw_bytes):
-            return EditResult(
-                success=False,
-                path=path,
-                error=f"Refusing to edit binary file as text: {path}",
-            )
         try:
-            raw_content = raw_bytes.decode('utf-8')
-        except UnicodeDecodeError as e:
+            raw_content = _decode_text_strict(raw_bytes, file_path)
+        except Exception as exc:
             return EditResult(
                 success=False,
                 path=path,
-                error=f"Refusing to decode {path} as utf-8 text "
-                      f"(binary or non-utf-8 content): {e}",
+                error=f"Refusing to edit non-UTF-8/binary file as text: {path}. ({exc})",
             )
         bom, content = strip_bom(raw_content)
         original_ending = detect_line_ending(content)

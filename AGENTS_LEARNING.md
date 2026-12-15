@@ -1077,3 +1077,16 @@ Search: derive_register, unparseable skip, python version, 314 315 raise sites, 
 - **Rule now.** `_files()` records unparseable files in `_UNPARSEABLE`; `_check` refuses the derivation (exit 2, naming the files and the required interpreter >=3.11 per pyproject) rather than writing a plausible lie. `_unparse()` reads dotted names structurally, removing the `ast.unparse` version surface anyway.
 - **Evidence.** System `python3 --write` now refuses: `unparseable file(s) skipped: ['wisp/approval_state.py', 'wisp/core/session.py'] … (Python 3.9); regenerate with the project interpreter (>=3.11)`, rc=2, page untouched. Venv `--write`: 315 raise sites; `tests/reliability/test_register_pins.py` 10 passed.
 - **Checked:** `tests/reliability/test_register_pins.py` + refusal transcript above.
+
+## Review-fix batch (2026-12-14): the audit campaign, re-reviewed
+
+Search: review-fix, legacy MCP signature, strict decode mutation guard, latin-1 read fallback, TierUnavailable Exception, scrubbed digest, single replay reconstruct, env-file provenance.
+
+- **MCP signature.** F4 changed exported `_send_stdio_request(process, request)` to `(server, process, request)`. Review-fix 1 accepts both shapes; legacy timeout kills the bare process (no owning server to disconnect). Pinned by `test_legacy_send_stdio_signature_still_works`.
+- **Text safety authority.** F7's NUL sniff was only a read heuristic, yet write/edit guards used it as the whole authority — NUL-free binary passed. Review-fix 2: mutation refuses unless the *whole* existing file strict-decodes (`_existing_text_or_refuse`); read displays latin-1 with a warning instead of refusing (review-fix 3); `compute_edit_diff` preview shares strict shape (review-fix 7). Pinned in `tests/test_text_tools_binary_crlf_atomic.py`.
+- **Atomic write mode.** New files now take `0666 & ~umask` instead of blanket 0644. Dead `_safe_open_write` removed; hardlink/inode trade-off documented in `_safe_write_bytes`.
+- **TierUnavailable.** Now plain `Exception`, not `RuntimeError`, so broad RuntimeError handlers cannot swallow the typed signal (review-fix 11). F1 real-tier test is deterministic via monkeypatched `openpty` on every host (review-fix 5) plus an allocation-probe skip on the direct-tier harness test.
+- **Scrub/digest/replay.** `scrub_record` now withholds per value, preserving list/dict shape (review-fix 4). Turn-end digest is computed over the scrubbed persisted projection, so secret-bearing turns replay consistently. `reconstruct()` replays once via shared `_source_for` (review-fix 9); recovery DONE records cumulative turns with `reason="recovery"` instead of false `turns=0`.
+- **Config truth.** Token estimate includes tool_calls name/arguments (review-fix 8); `compact_keep_recent` schema prose now states the upper-bound semantics. `setting_source` reports keys loaded from ~/.config/wisp/.env as "env file" via `LOADED_ENV_FILE_KEYS` (review-fix 12).
+- **Isolation note.** Results/output carry generic `ISOLATION_DEGRADED_NOTE`; raw git exceptions with local paths stay in logs only (review-fix 10).
+- **Checked:** `tests/test_text_tools_binary_crlf_atomic.py`, `tests/test_mcp_stdio_timeout.py`, `tests/test_config_truth.py`, `tests/test_sandbox_failover_pty_unavailable.py`, `tests/test_subagent_isolation_degraded.py`, register pins (154 passed in the pin set).

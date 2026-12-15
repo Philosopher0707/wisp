@@ -71,6 +71,26 @@ async def test_token_threshold_fires_below_message_threshold(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_token_estimate_counts_tool_call_arguments(tmp_path):
+    """Review-fix 8: a tool-heavy transcript must trip the token trigger even
+    when ``content`` alone is small."""
+    rt = _runtime(tmp_path, max_context_tokens=128_000)
+    big_args = "y" * 600_000
+    msgs = []
+    for _ in range(10):
+        msgs.append({"role": "user", "content": "go"})
+        msgs.append({
+            "role": "assistant", "content": "",
+            "tool_calls": [{
+                "id": "c1", "type": "function",
+                "function": {"name": "write_file", "arguments": big_args},
+            }],
+        })
+    session = {"id": "s-tools", "messages": msgs, "compaction_history": []}
+    assert await _compacted(rt, session), "tool_calls payload did not count toward token trigger"
+
+
+@pytest.mark.asyncio
 async def test_compact_keep_recent_is_honoured(tmp_path):
     rt = _runtime(tmp_path, compact_keep_recent=6)
     session = _session(40)
@@ -112,6 +132,26 @@ def test_setting_source_names_environment(monkeypatch):
 
     monkeypatch.setenv("WISP_TOOL_PROFILE", "core")
     assert setting_source("tool_profile") == "environment"
+
+
+def test_setting_source_names_env_file_after_console_load(tmp_path, monkeypatch):
+    """Review-fix 12: once console entry has loaded ~/.config/wisp/.env into
+    environ, the source is still the file — not generic environment."""
+    import wisp.user_env as user_env
+    from wisp.config import setting_source
+
+    home = tmp_path / "home2"
+    cfg_dir = home / ".config" / "wisp"
+    cfg_dir.mkdir(parents=True)
+    env_file = cfg_dir / ".env"
+    env_file.write_text("WISP_TOOL_PROFILE=full\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("WISP_TOOL_PROFILE", raising=False)
+    user_env.LOADED_ENV_FILE_KEYS.discard("WISP_TOOL_PROFILE")
+    loaded = user_env.load_user_env(env_file)
+    assert loaded == ["WISP_TOOL_PROFILE"]
+    assert setting_source("tool_profile") == "env file"
+    user_env.LOADED_ENV_FILE_KEYS.discard("WISP_TOOL_PROFILE")
 
 
 def test_setting_source_defaults_when_unset(tmp_path, monkeypatch):

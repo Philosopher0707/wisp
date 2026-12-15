@@ -44,6 +44,16 @@ CHANGES_NOT_APPLIED = "[CHANGES NOT APPLIED]"
 #: the degradation is designed, but it must be visible on the result and in
 #: the output the parent reads — never INFO-log-only.
 ISOLATION_DEGRADED = "[ISOLATION DEGRADED]"
+
+#: Generic, path-free reason stamped on results when requested isolation was
+#: unavailable (review-fix 10). The raw exception (which can embed absolute
+#: workspace paths and git internals) stays in logs; the parent model and any
+#: persisted result only get this stable surface.
+ISOLATION_DEGRADED_NOTE = (
+    "worktree isolation was requested but unavailable; this child ran in the "
+    "shared workspace, so its changes are already in the parent tree "
+    "(no patch to apply)"
+)
 from .telemetry import mask_text
 
 logger = logging.getLogger(__name__)
@@ -1031,12 +1041,12 @@ class SubagentOrchestrator:
                 # F5: requested isolation was unavailable; the child ran in
                 # the shared workspace. Surface it where the parent (model
                 # and operator) actually reads — result fields + output —
-                # not only in an INFO log line.
-                note = (f"{ISOLATION_DEGRADED} worktree isolation was requested but unavailable "
-                        f"({isolation_degraded_reason}); this child ran in the shared workspace, "
-                        f"so its changes are already in the parent tree (no patch to apply).")
+                # not only in an INFO log line. Review-fix 10: stamp the
+                # generic note, never the raw exception (local paths/git
+                # internals); the detailed reason remains in the log above.
+                note = f"{ISOLATION_DEGRADED} {ISOLATION_DEGRADED_NOTE}."
                 result.isolation_degraded = True
-                result.isolation_note = isolation_degraded_reason
+                result.isolation_note = ISOLATION_DEGRADED_NOTE
                 result.output = f"{result.output}\n{note}" if result.output else note
             if result is own:
                 result.agent_id = record.agent_id

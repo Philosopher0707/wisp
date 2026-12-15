@@ -246,6 +246,18 @@ class TestSandboxRouter:
         pty = PtySandbox(str(tmp_path))
         if not pty.is_available():
             pytest.skip("no POSIX pty on this platform")
+        # Review-fix 5 pattern: availability is allocation, not hasattr().
+        # On a pty-starved host the direct tier raises TierUnavailable; that
+        # is an environment fact (router failover is covered elsewhere), so
+        # probe a real allocation and skip rather than fail.
+        try:
+            import pty as _pty
+
+            _m, _s = _pty.openpty()
+            __import__("os").close(_m)
+            __import__("os").close(_s)
+        except OSError:
+            pytest.skip("pty table exhausted on this host")
         rc, out, err = asyncio.run(pty.run("echo pty-hi && echo e1 >&2"))
         assert rc == 0 and "pty-hi" in out  # stderr merges on a pty
 

@@ -23,6 +23,7 @@ import pytest
 
 from wisp.multi_agent.subagent_orchestrator import (
     ISOLATION_DEGRADED,
+    ISOLATION_DEGRADED_NOTE,
     SubagentOrchestrator,
 )
 from wisp.multi_agent.task import SubagentContract, SubagentResult
@@ -72,10 +73,13 @@ async def test_requested_isolation_lost_in_nongit_workspace_is_surfaced(tmp_path
 
 @pytest.mark.asyncio
 async def test_requested_isolation_lost_by_git_failure_is_surfaced(tmp_path):
-    orch = _orchestrator(tmp_path, worktree_error="git worktree add exploded")
+    orch = _orchestrator(tmp_path, worktree_error="git worktree add exploded at /secret/path")
     result = await orch.run(_contract(isolated=True))
     assert result.success is True
     assert result.isolation_degraded is True
+    assert result.isolation_note == ISOLATION_DEGRADED_NOTE
+    assert "/secret/path" not in result.isolation_note
+    assert "/secret/path" not in result.output
     assert ISOLATION_DEGRADED in result.output
 
 

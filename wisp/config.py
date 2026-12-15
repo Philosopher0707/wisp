@@ -254,7 +254,7 @@ SETTINGS_SCHEMA: dict[str, dict[str, Any]] = {
         "default": 6,
         "min": 4,
         "max": 50,
-        "description": "Number of recent messages to preserve during compaction (must be even to preserve turn symmetry)",
+        "description": "Upper bound on recent messages kept by auto-compaction (may keep fewer; forced /compact uses the newer-half rule)",
         "env_var": "WISP_COMPACT_KEEP_RECENT",
     },
     "circuit_breaker_failure_threshold": {
@@ -649,19 +649,33 @@ def setting_source(key: str) -> str:
     """Where a setting's effective value comes from (F6): ``"environment"``,
     ``"env file"``, ``"config"``, or ``"default"``.
 
-    Precedence mirrors resolution exactly: a live ``WISP_<KEY>`` variable
-    first; then the operator env file (``~/.config/wisp/.env``, loaded into
-    the environment at console entry — so "environment" above already
-    covers it when the process started through ``wisp``, and this branch
-    catches library/test processes where the file was never loaded); then
-    ``config.json``; then the caller's default. Names only — values are
-    never returned, so this is safe to print in doctor output.
+    Precedence mirrors resolution, with one provenance refinement: console
+    entry loads ``~/.config/wisp/.env`` into the process environment, so keys
+    loaded from that file are reported as ``"env file"`` (tracked by
+    ``user_env.LOADED_ENV_FILE_KEYS``) rather than the generic
+    ``"environment"``. A variable the shell/user exported before launch still
+    reports ``"environment"``. Then ``config.json``; then the caller's default.
+    Names only — values are never returned, so this is safe to print in doctor
+    output.
     """
     env_key = f"WISP_{key.upper()}"
+    try:
+        from wisp.user_env import LOADED_ENV_FILE_KEYS, user_env_path
+
+        # Review-fix 12: console entry loads ~/.config/wisp/.env into the
+        # process environment, so a plain ``in os.environ`` check would report
+        # the audit's live WISP_TOOL_PROFILE=full as "environment" and hide the
+        # file that actually set it. Keys this process loaded from that file
+        # are reported as "env file" even though they now live in environ.
+        if env_key in LOADED_ENV_FILE_KEYS:
+            return "env file"
+    except Exception:
+        user_env_path = None  # type: ignore[assignment]
     if env_key in os.environ:
         return "environment"
     try:
-        from wisp.user_env import user_env_path
+        if 'user_env_path' not in locals():
+            from wisp.user_env import user_env_path
 
         env_path = user_env_path()
         if env_path.exists():

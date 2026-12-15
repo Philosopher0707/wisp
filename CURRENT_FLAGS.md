@@ -24,7 +24,7 @@
 |---|---|---|---|---|---|---|---|
 | `durable_runs` | `WISP_DURABLE_RUNS` | **ON** | `wisp/composition.py:348` | persist a durable `RunRecord` per turn and give `BackgroundAgentManager` its SQLite store | — | ADR-0002 | — |
 | `session_event_fidelity` | `WISP_SESSION_EVENT_FIDELITY` | **ON** | `wisp/core/runtime.py:674` | journal `assistant_message` / `tool_call` / `tool_result` so replay can reconstruct a turn | — | ADR-0002 | — |
-| `turn_spans` | `WISP_TURN_SPANS` | **ON** | `wisp/composition.py:368`, `wisp/core/runtime.py:1465` | emit a trace span per turn and per tool call | — | ADR-0002 | — |
+| `turn_spans` | `WISP_TURN_SPANS` | **ON** | `wisp/composition.py:368`, `wisp/core/runtime.py:1474` | emit a trace span per turn and per tool call | — | ADR-0002 | — |
 | `turn_journal` | `WISP_TURN_JOURNAL` | **ON** | `wisp/core/runtime.py:676` | journal each tool exchange the moment it closes, so a crash mid-turn keeps it | — | ADR-0010 | — |
 | `proposal_boundary` | `WISP_PROPOSAL_BOUNDARY` | **ON** | `wisp/core/runtime.py:683` | record a `ToolRequest` proposal and a `ToolResult` outcome for every call, rejections included | — | ADR-0011 | tests/test_proposal_boundary_records.py |
 | `record_verdict` | `WISP_RECORD_VERDICT` | **OFF** | `wisp/core/runtime.py:689` | record a completion verdict (PASS/FAIL/INCONCLUSIVE) at turn end — **records only** | — | ADR-0016 | tests/test_verdict_layer_recorded.py |
@@ -44,7 +44,7 @@
 | `show_tool_output` | `WISP_SHOW_TOOL_OUTPUT` | **ON** | — | show full tool output rather than one-liners | — | — | — |
 | `compact_mode` | `WISP_COMPACT_MODE` | **OFF** | — | minimal rendering — no boxes, flat output | — | — | — |
 | `env_context` | `WISP_ENV_CONTEXT` | **ON** | — | inject live environment facts into the system prompt | — | — | — |
-| `auto_compact` | `WISP_AUTO_COMPACT` | **ON** | `wisp/core/runtime.py:2016` | automatically compact sessions when they grow too long — the opt-out half of the trigger in `AgentRuntime._compaction_due` (F6); the token half is `compact_threshold_tokens` | — | — | tests/test_config_truth.py |
+| `auto_compact` | `WISP_AUTO_COMPACT` | **ON** | `wisp/core/runtime.py:2032` | automatically compact sessions when they grow too long — the opt-out half of the trigger in `AgentRuntime._compaction_due` (F6); the token half is `compact_threshold_tokens` | — | — | tests/test_config_truth.py |
 | `autonomous` | `WISP_AUTONOMOUS` | **OFF** | — | fully autonomous mode — auto-approves safe writes/bash without human prompts | — | — | — |
 
 ---
@@ -80,7 +80,7 @@ a decision, and this page introduces none.
    apply to them, and a test double cannot opt out by setting an attribute.
 2. **`verification_loop` has two consumption sites on the turn path**
    (`wisp/core/stateless.py:546` and `:1468`) and `turn_spans` has two
-   (`wisp/composition.py:368`, `wisp/core/runtime.py:1465`). ADR-0002 says *"read at the
+   (`wisp/composition.py:368`, `wisp/core/runtime.py:1474`). ADR-0002 says *"read at the
    consumption site"* — **plural sites are consistent with the rule**, so this is
    recorded as a fact rather than a violation. It is worth stating because the brief for
    this mission paraphrases the rule as *"read once, at the composition point"*, which

@@ -41,7 +41,7 @@ ROWS: list[tuple[str, str, str, str, str, str, str, str]] = [
      "journal `assistant_message` / `tool_call` / `tool_result` so replay can reconstruct a turn",
      "—", "ADR-0002", "—"),
     ("turn_spans", "WISP_TURN_SPANS", "ON",
-     "`wisp/composition.py:368`, `wisp/core/runtime.py:1465`",
+     "`wisp/composition.py:368`, `wisp/core/runtime.py:1474`",
      "emit a trace span per turn and per tool call", "—", "ADR-0002", "—"),
 
     # ── P1–P4 ───────────────────────────────────────────────────────────────
@@ -115,7 +115,7 @@ ROWS: list[tuple[str, str, str, str, str, str, str, str]] = [
      "minimal rendering — no boxes, flat output", "—", "—", "—"),
     ("env_context", "WISP_ENV_CONTEXT", "ON", "—",
      "inject live environment facts into the system prompt", "—", "—", "—"),
-    ("auto_compact", "WISP_AUTO_COMPACT", "ON", "`wisp/core/runtime.py:2016`",
+    ("auto_compact", "WISP_AUTO_COMPACT", "ON", "`wisp/core/runtime.py:2032`",
      "automatically compact sessions when they grow too long — the opt-out half of the trigger in `AgentRuntime._compaction_due` (F6); the token half is `compact_threshold_tokens`",
      "—", "—", "tests/test_config_truth.py"),
     ("autonomous", "WISP_AUTONOMOUS", "OFF", "—",
@@ -302,7 +302,7 @@ def render() -> str:
     A("   apply to them, and a test double cannot opt out by setting an attribute.")
     A("2. **`verification_loop` has two consumption sites on the turn path**")
     A("   (`wisp/core/stateless.py:546` and `:1468`) and `turn_spans` has two")
-    A("   (`wisp/composition.py:368`, `wisp/core/runtime.py:1465`). ADR-0002 says *\"read at the")
+    A("   (`wisp/composition.py:368`, `wisp/core/runtime.py:1474`). ADR-0002 says *\"read at the")
     A("   consumption site\"* — **plural sites are consistent with the rule**, so this is")
     A("   recorded as a fact rather than a violation. It is worth stating because the brief for")
     A("   this mission paraphrases the rule as *\"read once, at the composition point\"*, which")

@@ -1421,8 +1421,17 @@ class AgentRuntime:
                 if journal_fidelity and self.session_repo is not None:
                     from wisp.core.replay_digest import projection_digest
                     from wisp.core.session import SessionEvent
+                    from wisp.core.tool_result_guard import scrub_record
+
+                    # Review-fix 4: digest the *persisted* projection. The blob
+                    # and journal are scrubbed at their write boundaries; if the
+                    # digest were computed over live messages, every
+                    # secret-bearing turn would permanently diverge on replay and
+                    # lose journal recovery. Scrubbing here makes recorded digest,
+                    # blob, and replay agree on the same redacted transcript.
+                    persisted_messages = scrub_record(session["messages"])
                     journal_events.append(SessionEvent.replay_digest_event(
-                        0, projection_digest(session["messages"])))
+                        0, projection_digest(persisted_messages)))
 
                 # Stamp the journaled events into the session's sequence space
                 # BEFORE the terminal event, so the log stays gap-free and
@@ -1964,7 +1973,13 @@ class AgentRuntime:
                         action_key=str((action or {}).get("action_key", "")),
                     ))
                 seq += 1
-                events.append(SessionEvent.done(seq, turns=0))
+                # Review-fix 9: DONE closes recovery, it is not a completed
+                # turn. Record the cumulative count the normal turn-end writer
+                # would have used, with an explicit recovery reason, instead of
+                # the false ``turns=0``.
+                events.append(SessionEvent.done(
+                    seq, int(getattr(self.telemetry, "turns_total", 0) or 0),
+                    reason="recovery"))
                 self.session_repo.append_events(sid, events)
             except Exception:
                 logger.warning(
@@ -2036,7 +2051,23 @@ class AgentRuntime:
 
         counter = TokenCounter(
             chars_per_token=int(getattr(self, "_chars_per_token", 4) or 4))
-        estimate = sum(counter.count(str(m.get("content", "")))
+        def _message_chars(msg: dict[str, Any]) -> int:
+            # Review-fix 8: tool-call-heavy turns carry most of their context in
+            # function arguments/name, not ``content``. Count those too or the
+            # token trigger fires late exactly where it matters.
+            total = len(str(msg.get("content", "")))
+            for call in msg.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                fn = call.get("function") or {}
+                if isinstance(fn, dict):
+                    total += len(str(fn.get("name", "")))
+                    total += len(str(fn.get("arguments", "")))
+                total += len(str(call.get("name", "")))
+                total += len(str(call.get("arguments", "")))
+            return total
+
+        estimate = sum(counter.count("x" * _message_chars(m))
                        for m in session["messages"])
         return estimate >= window * percent / 100.0
 

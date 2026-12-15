@@ -101,6 +101,25 @@ def test_healthy_stdio_server_still_answers(tmp_path):
         disconnect_server(server)
 
 
+def test_legacy_send_stdio_signature_still_works(tmp_path):
+    """Pre-F4 exported form ``_send_stdio_request(process, request)`` must not
+    break SDK-style callers (review-fix 1)."""
+    from wisp.mcp import _send_stdio_request
+
+    server = _start(tmp_path, _ECHO_SERVER, timeout_seconds=10)
+    assert server.process is not None
+    try:
+        result = _send_stdio_request(server.process, {
+            "jsonrpc": "2.0", "id": 99, "method": "tools/call",
+            "params": {"name": "echo", "arguments": {"text": "legacy"}},
+        })
+        assert result["content"][0]["text"] == 'echo:{"text": "legacy"}'
+    finally:
+        from wisp.mcp.manager import disconnect_server
+
+        disconnect_server(server)
+
+
 def test_silent_server_times_out_within_bound_and_disconnects(tmp_path):
     from wisp.mcp.manager import call_tool, disconnect_server
 

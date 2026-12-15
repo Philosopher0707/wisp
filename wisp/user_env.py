@@ -31,6 +31,12 @@ import re
 
 logger = logging.getLogger(__name__)
 
+#: Keys this process loaded from the operator env file at console entry.
+#: ``setting_source`` uses this to distinguish "the shell/export set it" from
+#: "the .env file set it just before the app started" (review-fix 12) — after
+#: ``load_user_env`` both look identical in ``os.environ``.
+LOADED_ENV_FILE_KEYS: set[str] = set()
+
 _KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -67,5 +73,6 @@ def load_user_env(path: pathlib.Path | None = None) -> list[str]:
         if key in os.environ:
             continue
         os.environ[key] = value.strip()
+        LOADED_ENV_FILE_KEYS.add(key)
         loaded.append(key)
     return loaded

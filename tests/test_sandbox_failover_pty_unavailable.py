@@ -118,20 +118,18 @@ class DockerUnavailable:
 
 
 def test_real_pty_tier_raises_tierunavailable_when_exhausted(tmp_path, monkeypatch):
-    """The real PtySandbox, with openpty() failing, raises — the router then
-    fails over. Skipped (not failed) when this host's pty table is exhausted,
-    which is precisely the condition under test; the fake-tier tests above
-    carry the contract in that case.
+    """Review-fix 5: deterministic on every host.
+
+    Patch ``openpty`` to fail, then drive the *real* PtySandbox. No inverted
+    skip: the old guard skipped precisely on healthy hosts, leaving the real
+    raise path proven only when the table happened to be exhausted.
     """
     import pty as _pty
-    import pytest
 
-    if _pty_usable():
-        pytest.skip("pty allocation works on this host right now")
-    monkeypatch.setattr(
-        _pty, "openpty",
-        lambda: (_ for _ in ()).throw(OSError("out of pty devices")),
-    )
+    def _raise():
+        raise OSError("out of pty devices")
+
+    monkeypatch.setattr(_pty, "openpty", _raise)
     tier = PtySandbox(str(tmp_path))
     async def _call():
         return await tier.run("echo hello")
@@ -141,6 +139,9 @@ def test_real_pty_tier_raises_tierunavailable_when_exhausted(tmp_path, monkeypat
     except TierUnavailable as exc:
         error = exc
     assert error is not None and "pty unavailable" in str(error)
+    # Review-fix 11: the typed signal must not be swallowed by broad
+    # ``except RuntimeError`` handlers elsewhere.
+    assert not isinstance(error, RuntimeError)
 
 
 def test_docker_unavailable_tuple_fails_over(tmp_path):

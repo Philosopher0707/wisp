@@ -120,19 +120,43 @@ def _result_holder(event: Any) -> dict[str, Any] | None:
     return None
 
 
+_WITHHELD_RECORD = "[Withheld: this value could not be checked for secrets.]"
+
+
 def _scrub_value(value: Any, kinds: set[str]) -> Any:
     from wisp.core.gates.secrets import scrub
 
     if isinstance(value, str):
-        r = scrub(value)
+        try:
+            r = scrub(value)
+        except Exception:
+            return _WITHHELD_RECORD
         kinds.update(f.kind for f in r.findings)
         return r.text
     if isinstance(value, dict):
-        return {k: _scrub_value(v, kinds) for k, v in value.items()}
+        out = {}
+        for k, v in value.items():
+            try:
+                out[k] = _scrub_value(v, kinds)
+            except Exception:
+                out[k] = _WITHHELD_RECORD
+        return out
     if isinstance(value, list):
-        return [_scrub_value(v, kinds) for v in value]
+        out = []
+        for v in value:
+            try:
+                out.append(_scrub_value(v, kinds))
+            except Exception:
+                out.append(_WITHHELD_RECORD)
+        return out
     if isinstance(value, tuple):
-        return tuple(_scrub_value(v, kinds) for v in value)
+        out_tuple = []
+        for v in value:
+            try:
+                out_tuple.append(_scrub_value(v, kinds))
+            except Exception:
+                out_tuple.append(_WITHHELD_RECORD)
+        return tuple(out_tuple)
     return value
 
 
@@ -173,15 +197,19 @@ def scrub_record(value: Any) -> Any:
     Same authority as ``scrub_secrets`` (``wisp.core.gates.secrets.scrub``),
     applied to arbitrary stored values — session messages, journal payloads —
     rather than to a tool-result event. Clean values pass through unchanged
-    (S3), so this costs nothing on ordinary traffic. Never raises: on any
-    error the value is withheld whole, because a persistence failure must
-    not become a silent pass-through of the raw secret (F2).
+    (S3), so this costs nothing on ordinary traffic. Never raises.
+
+    Review-fix 4: failure is contained per value. A string/dict/list child
+    that cannot be checked is replaced by the withheld placeholder *in place*,
+    preserving the surrounding shape (a messages list stays a list). Only a
+    failure in the walker itself falls back to withholding the top-level value,
+    because there is no safe partial shape left to preserve.
     """
     try:
         kinds: set[str] = set()
         return _scrub_value(value, kinds)
     except Exception:
-        return "[Withheld: this record could not be checked for secrets.]"
+        return _WITHHELD_RECORD
 
 
 __all__ = ["withhold_if_injected", "scrub_secrets", "scrub_record", "WITHHELD_TEMPLATE"]

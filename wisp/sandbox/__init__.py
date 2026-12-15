@@ -50,13 +50,17 @@ async def _kill_process_group(process) -> None:
 logger = logging.getLogger(__name__)
 
 
-class TierUnavailable(RuntimeError):
+class TierUnavailable(Exception):
     """A sandbox tier could not start at all (pty exhausted, daemon gone).
 
     Distinct from a command that ran and failed: the router fails over on
     this exception, while a genuine ``(exit != 0, ...)`` result is returned
     to the caller untouched. Raising (not an error tuple) is what makes the
     existing exception-based failover in ``SandboxRouter.run`` reachable.
+
+    Review-fix 11: deliberately *not* a ``RuntimeError`` subclass. Broad
+    ``except RuntimeError`` handlers elsewhere must not silently swallow the
+    typed cannot-start signal; only the router's explicit failover catches it.
     """
 
 

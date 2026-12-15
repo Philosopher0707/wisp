@@ -701,17 +701,38 @@ def _readline_bounded(stream, timeout_seconds: float) -> str:
                 pass
 
 
-def _send_stdio_request(server: "MCPServer", process: subprocess.Popen,
-                        request: dict, *, timeout_seconds: int = 30) -> dict:
+def _send_stdio_request(process_or_server, process_or_request=None,
+                        request: dict | None = None, *,
+                        timeout_seconds: int = 30,
+                        server: "MCPServer | None" = None) -> dict:
     """Send a JSON-RPC request via stdin/stdout, bounded by ``timeout_seconds``.
 
-    On timeout (or a dead pipe) the server is disconnected — process killed,
-    ``server.process`` cleared — so later calls fail fast with the honest
-    "not connected" instead of writing into a silent pipe. The pending
-    reply, if it ever arrives, is discarded with the process: the
-    request/response pairing is already lost, and a desynced stream is
+    Back-compatible signatures (review-fix 1): the current production form is
+    ``_send_stdio_request(server, process, request, timeout_seconds=...)``;
+    the pre-F4 exported form ``_send_stdio_request(process, request)`` remains
+    callable. The legacy form has no owning ``MCPServer`` to disconnect, so on
+    timeout it kills the process directly and clears nothing else.
+
+    On timeout (or a dead pipe) the owning server, when supplied, is
+    disconnected — process killed, ``server.process`` cleared — so later calls
+    fail fast with the honest "not connected" instead of writing into a silent
+    pipe. The pending reply, if it ever arrives, is discarded with the process:
+    the request/response pairing is already lost, and a desynced stream is
     worse than a clean reconnect.
     """
+    # Resolve the two supported call shapes without mistaking one for the other.
+    if isinstance(process_or_server, MCPServer):
+        owning_server = process_or_server
+        process = process_or_request
+        if request is None:
+            raise TypeError("_send_stdio_request(server, process, request) requires a request")
+    else:
+        owning_server = server
+        process = process_or_server
+        request = process_or_request if request is None else request
+    if process is None or request is None:
+        raise TypeError("_send_stdio_request requires a process and a request")
+    server_name = owning_server.config.name if owning_server is not None else "unknown"
     request_str = json.dumps(request) + "\n"
     process.stdin.write(request_str)
     process.stdin.flush()
@@ -721,10 +742,18 @@ def _send_stdio_request(server: "MCPServer", process: subprocess.Popen,
     except TimeoutError:
         logger.warning(
             "MCP server '%s' did not respond within %ss; disconnecting",
-            server.config.name, timeout_seconds)
-        disconnect_server(server)
+            server_name, timeout_seconds)
+        if owning_server is not None:
+            disconnect_server(owning_server)
+        else:
+            # Legacy caller owned only the process; kill it so a silent pipe
+            # cannot be reused and leak a wedged child.
+            try:
+                process.kill()
+            except Exception:
+                pass
         raise RuntimeError(
-            f"MCP server '{server.config.name}' timed out after "
+            f"MCP server '{server_name}' timed out after "
             f"{timeout_seconds}s (no response to {request.get('method')})"
         ) from None
     if not response_line:

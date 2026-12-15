@@ -120,7 +120,7 @@ ROWS: list[tuple[str, str, str, str, str, str]] = [
      "provider", "—"),
     ("DockerUnavailable", "wisp/benchmark/adapters/docker_backend.py:35", "RuntimeError",
      "fault", "bench", "—"),
-    ("TierUnavailable", "wisp/sandbox/__init__.py:53", "RuntimeError", "recoverable",
+    ("TierUnavailable", "wisp/sandbox/__init__.py:53", "Exception", "recoverable",
      "tool", "—"),
     ("ExportRefused", "wisp/trace/otlp.py:24", "Exception", "fault", "observe", "—"),
 
