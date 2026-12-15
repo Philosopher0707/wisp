@@ -14,7 +14,7 @@
     },
     "commit": {
       "approved": true,
-      "note": "Approved by owner 2026-12-14 ('start executing and fix all the gaps'): commit per node on fix/capability-audit-gaps after checks pass. No push, no merge \u2014 those stay separate gates."
+      "note": "Approved by owner 2026-12-14 ('start executing and fix all the gaps'): commit per node on fix/capability-audit-gaps after checks pass. No push, no merge — those stay separate gates."
     },
     "merge": {
       "approved": false,
@@ -66,8 +66,8 @@
       ],
       "gate": "commit",
       "steps": [
-        "git cherry-pick 6c0e302 (apply --check already rc=0 against deb9dd8); run tests/test_approval_loop.py::test_gate_no_approver_means_no_not_policy_denied \u2014 red-first vs HEAD~1 via mutation_probe if needed",
-        "git cherry-pick 0f54caf; run the five test_mcp discovery tests with the real ~/.config/wisp/mcp.json present \u2014 must pass",
+        "git cherry-pick 6c0e302 (apply --check already rc=0 against deb9dd8); run tests/test_approval_loop.py::test_gate_no_approver_means_no_not_policy_denied — red-first vs HEAD~1 via mutation_probe if needed",
+        "git cherry-pick 0f54caf; run the five test_mcp discovery tests with the real ~/.config/wisp/mcp.json present — must pass",
         "commit each separately with the original messages"
       ],
       "done_when": "both patches applied, named tests green, two commits on branch",
@@ -98,7 +98,7 @@
       "status": "done",
       "log": [
         "2026-12-14 start",
-        "2026-12-14: TierUnavailable typed signal (wisp/sandbox/__init__.py); PtySandbox raises on openpty failure, DockerSandbox._ensure_container raises on start failure/timeout; SandboxRouter fails over on TierUnavailable+exceptions, preserves last unavailable reason when all tiers unavailable, never re-runs genuine exit!=0. Red-first: tests/test_sandbox_failover_pty_unavailable.py (HEAD router: real-pty witness RED; restored: 5 passed). mutation_probe SURVIVED (combined red signature) \u2014 manual HEAD-swap red proven for the real-pty witness. Checks: TestToolRunBash 9 passed; bash_sandbox+fallback_contract 9 passed; ruff clean. Env-blocked direct-pty tests (test_pty_sandbox_exit_status, test_agent_sees_test_results pty capture, test_bash_pipeline_status real-pty, harness pty_tier_runs_isolated) fail identically on HEAD in this sandbox (pty table exhausted: openpty raises) \u2014 baseline-recorded, not regressions.",
+        "2026-12-14: TierUnavailable typed signal (wisp/sandbox/__init__.py); PtySandbox raises on openpty failure, DockerSandbox._ensure_container raises on start failure/timeout; SandboxRouter fails over on TierUnavailable+exceptions, preserves last unavailable reason when all tiers unavailable, never re-runs genuine exit!=0. Red-first: tests/test_sandbox_failover_pty_unavailable.py (HEAD router: real-pty witness RED; restored: 5 passed). mutation_probe SURVIVED (combined red signature) — manual HEAD-swap red proven for the real-pty witness. Checks: TestToolRunBash 9 passed; bash_sandbox+fallback_contract 9 passed; ruff clean. Env-blocked direct-pty tests (test_pty_sandbox_exit_status, test_agent_sees_test_results pty capture, test_bash_pipeline_status real-pty, harness pty_tier_runs_isolated) fail identically on HEAD in this sandbox (pty table exhausted: openpty raises) — baseline-recorded, not regressions.",
         "2026-12-14 check passed (2/2)",
         "2026-12-14 done"
       ],
@@ -123,7 +123,7 @@
       "status": "done",
       "log": [
         "2026-12-14 start",
-        "2026-12-14: scrub_record() added to core/tool_result_guard (same _scrub_value/gates authority, never-raises, withholds whole on error); UnifiedStore.save_session scrubs messages+compaction_history; SessionRepository.append_event/append_events scrub payloads. Red-first: tests/test_secret_at_rest.py \u2014 HEAD stores: 4 failed (secret verbatim in blob+journal); fixed: 5 passed incl. clean round-trip unchanged + replay-after-scrub. Digest note: secret-bearing turns will ReplayDiverge on journal replay and fail closed to blob \u2014 correct. Checks: tests/security + gate_seam 741 passed; unified_store/session_reconstruction/compaction/replay_verification/journal_recovery 82 passed; ruff clean.",
+        "2026-12-14: scrub_record() added to core/tool_result_guard (same _scrub_value/gates authority, never-raises, withholds whole on error); UnifiedStore.save_session scrubs messages+compaction_history; SessionRepository.append_event/append_events scrub payloads. Red-first: tests/test_secret_at_rest.py — HEAD stores: 4 failed (secret verbatim in blob+journal); fixed: 5 passed incl. clean round-trip unchanged + replay-after-scrub. Digest note: secret-bearing turns will ReplayDiverge on journal replay and fail closed to blob — correct. Checks: tests/security + gate_seam 741 passed; unified_store/session_reconstruction/compaction/replay_verification/journal_recovery 82 passed; ruff clean.",
         "2026-12-14 check passed (1/1)",
         "2026-12-14 done"
       ],
@@ -133,7 +133,7 @@
     },
     {
       "id": "f3-crash-resume",
-      "title": "F3 (Risk 3): crash-resume never sends a dangling tool_call \u2014 synthesized resolution on recovery + journal-first reachability",
+      "title": "F3 (Risk 3): crash-resume never sends a dangling tool_call — synthesized resolution on recovery + journal-first reachability",
       "deps": [
         "f0-cherry-picks"
       ],
@@ -147,7 +147,7 @@
       "status": "done",
       "log": [
         "2026-12-14 start",
-        "2026-12-14: Session.dangling_tool_call_ids/repair_dangling_tool_calls (placeholder = live serializer wording); TOOL_CALL now carries tool_call_id (writer+apply+unresolved record) so recovery joins action->call without guessing; _recover_unfinished_turn: surfaces each unresolved action by name, repairs transcript, journals synthesized TOOL_RESULTs + DONE (recovery runs once), saves repaired blob; blob-fallback path repaired transcript-only via _repair_blob_dangling; get_or_create_session now journal-first via reconstruct() with blob fallback (production caller for M2 reader; ReplayDivergence -> blob). Red-first: tests/test_crash_resume_dangling_toolcall.py \u2014 HEAD: 2 failed (dangling c1/c9 reached provider), 1 passed; fixed: 3 passed. Checks: resume/reconstruction/killpoints 29 passed; unified_store/escalation/durability/security/gates 1718 passed; ruff clean.",
+        "2026-12-14: Session.dangling_tool_call_ids/repair_dangling_tool_calls (placeholder = live serializer wording); TOOL_CALL now carries tool_call_id (writer+apply+unresolved record) so recovery joins action->call without guessing; _recover_unfinished_turn: surfaces each unresolved action by name, repairs transcript, journals synthesized TOOL_RESULTs + DONE (recovery runs once), saves repaired blob; blob-fallback path repaired transcript-only via _repair_blob_dangling; get_or_create_session now journal-first via reconstruct() with blob fallback (production caller for M2 reader; ReplayDivergence -> blob). Red-first: tests/test_crash_resume_dangling_toolcall.py — HEAD: 2 failed (dangling c1/c9 reached provider), 1 passed; fixed: 3 passed. Checks: resume/reconstruction/killpoints 29 passed; unified_store/escalation/durability/security/gates 1718 passed; ruff clean.",
         "2026-12-14 check passed (1/1)",
         "2026-12-14 done"
       ],
@@ -171,7 +171,7 @@
       "status": "done",
       "log": [
         "2026-12-14 start",
-        "2026-12-14: _readline_bounded (select+deadline, O_NONBLOCK restored, partial discarded) + _send_stdio_request(server, proc, req, timeout_seconds) disconnects on timeout (process killed, server.process=None, honest RuntimeError); _send_request passes config.timeout_seconds like HTTP. Red-first: tests/test_mcp_stdio_timeout.py real subprocess servers \u2014 HEAD: silent-server test hangs past 20s (bounded subprocess guard, red without the fix); fixed: 2 passed in 2.3s (2s configured bound). Checks: test_mcp* 72 passed; reach/async-safety/pool/read-only/trust suites green after fileno guard for test doubles (8 passed); ruff clean.",
+        "2026-12-14: _readline_bounded (select+deadline, O_NONBLOCK restored, partial discarded) + _send_stdio_request(server, proc, req, timeout_seconds) disconnects on timeout (process killed, server.process=None, honest RuntimeError); _send_request passes config.timeout_seconds like HTTP. Red-first: tests/test_mcp_stdio_timeout.py real subprocess servers — HEAD: silent-server test hangs past 20s (bounded subprocess guard, red without the fix); fixed: 2 passed in 2.3s (2s configured bound). Checks: test_mcp* 72 passed; reach/async-safety/pool/read-only/trust suites green after fileno guard for test doubles (8 passed); ruff clean.",
         "2026-12-14 check passed (1/1)",
         "2026-12-14 done"
       ],
@@ -187,7 +187,7 @@
       ],
       "gate": "commit",
       "steps": [
-        "red-first test: non-git workspace + mutating contract \u2192 result/output carries an explicit isolation-degraded notice (and/or approval-surface flag)",
+        "red-first test: non-git workspace + mutating contract → result/output carries an explicit isolation-degraded notice (and/or approval-surface flag)",
         "surface the degrade on SubagentResult (discoverable field + output note) in _resolve_worktree fallback paths",
         "run multi_agent tests; commit"
       ],
@@ -195,7 +195,7 @@
       "status": "done",
       "log": [
         "2026-12-14 start",
-        "2026-12-14: _resolve_worktree now returns (path, degraded_reason); reason non-empty only when isolation was requested-but-unavailable (non-git permanent memo, transient git failure); role-gated/default unisolated returns ''. run() tail stamps result.isolation_degraded/isolation_note + appends [ISOLATION DEGRADED] note to output. SubagentResult gains both fields. Existing _resolve_worktree test doubles updated to tuple contract (orchestrator/spend/stream_silence/dag_cancel) with strengthened asserts (reason present/absent). Red-first: tests/test_subagent_isolation_degraded.py \u2014 HEAD: ImportError (feature absent); fixed: 4 passed. Checks: orchestrator+spend+fanout+stream_silence+dag 164 passed; ruff clean.",
+        "2026-12-14: _resolve_worktree now returns (path, degraded_reason); reason non-empty only when isolation was requested-but-unavailable (non-git permanent memo, transient git failure); role-gated/default unisolated returns ''. run() tail stamps result.isolation_degraded/isolation_note + appends [ISOLATION DEGRADED] note to output. SubagentResult gains both fields. Existing _resolve_worktree test doubles updated to tuple contract (orchestrator/spend/stream_silence/dag_cancel) with strengthened asserts (reason present/absent). Red-first: tests/test_subagent_isolation_degraded.py — HEAD: ImportError (feature absent); fixed: 4 passed. Checks: orchestrator+spend+fanout+stream_silence+dag 164 passed; ruff clean.",
         "2026-12-14 check passed (1/1)",
         "2026-12-14 done"
       ],
@@ -219,7 +219,7 @@
       "status": "done",
       "log": [
         "2026-12-14 start",
-        "2026-12-14: AgentRuntime._compaction_due wires auto_compact (False disables both triggers), compact_threshold_tokens (% of max_context_tokens window, same TokenCounter estimate as spend path) and compact_keep_recent (bounds auto keep, forced /compact keeps newer-half rule); defaults behaviour-identical (75%, keep from 50-msg threshold). config.setting_source() names environment/env-file/config/default (values never returned); doctor tool_profile check shows profile_source + '(from X)' in message \u2014 live full explained: WISP_TOOL_PROFILE=full in ~/.config/wisp/.env:13. Red-first: tests/test_config_truth.py \u2014 HEAD: 7 failed/2 passed; fixed: 9 passed. Checks: compaction+doctor suites 62 passed; compact/doctor keyword sweep 134 passed, 3 skipped; test_config 27 passed; ruff clean.",
+        "2026-12-14: AgentRuntime._compaction_due wires auto_compact (False disables both triggers), compact_threshold_tokens (% of max_context_tokens window, same TokenCounter estimate as spend path) and compact_keep_recent (bounds auto keep, forced /compact keeps newer-half rule); defaults behaviour-identical (75%, keep from 50-msg threshold). config.setting_source() names environment/env-file/config/default (values never returned); doctor tool_profile check shows profile_source + '(from X)' in message — live full explained: WISP_TOOL_PROFILE=full in ~/.config/wisp/.env:13. Red-first: tests/test_config_truth.py — HEAD: 7 failed/2 passed; fixed: 9 passed. Checks: compaction+doctor suites 62 passed; compact/doctor keyword sweep 134 passed, 3 skipped; test_config 27 passed; ruff clean.",
         "2026-12-14 check passed (1/1)",
         "2026-12-14 done"
       ],
@@ -244,7 +244,7 @@
       "log": [
         "2026-12-14 start",
         "2026-12-14 start",
-        "2026-12-14: _safe_read_text strict-decodes + refuses NUL-bearing/binary (errors=replace corruption path closed); _safe_write_bytes atomic via same-dir sibling temp + fsync + mode-preserve + os.replace (temp cleaned on failure); write_file/edit_file/edit_file_multi refuse binary targets pre-mutation; diff.apply_edit_with_diff strict-decodes, refuses binary, writes via _safe_write_bytes. CRLF: already detect/restore in diff.py \u2014 verified by test, unchanged. Red-first: tests/test_text_tools_binary_crlf_atomic.py HEAD 4 failed (binary accepted x3, mid-write truncation to 'repl') / fixed 8 passed. Checks: test_tools+test_write_verify 87 passed; toctou/diff/checkpoint 141 passed; keyword sweep 96 passed; ruff clean. Lesson appended to AGENTS_LEARNING.md.",
+        "2026-12-14: _safe_read_text strict-decodes + refuses NUL-bearing/binary (errors=replace corruption path closed); _safe_write_bytes atomic via same-dir sibling temp + fsync + mode-preserve + os.replace (temp cleaned on failure); write_file/edit_file/edit_file_multi refuse binary targets pre-mutation; diff.apply_edit_with_diff strict-decodes, refuses binary, writes via _safe_write_bytes. CRLF: already detect/restore in diff.py — verified by test, unchanged. Red-first: tests/test_text_tools_binary_crlf_atomic.py HEAD 4 failed (binary accepted x3, mid-write truncation to 'repl') / fixed 8 passed. Checks: test_tools+test_write_verify 87 passed; toctou/diff/checkpoint 141 passed; keyword sweep 96 passed; ruff clean. Lesson appended to AGENTS_LEARNING.md.",
         "2026-12-14 check passed (1/1)",
         "2026-12-14 done"
       ],
@@ -288,25 +288,33 @@
       "deps": [
         "f8-full-gate"
       ],
-      "status": "ready",
+      "status": "done",
       "gate": "none",
       "done_when": "capture_resolved_skill and render_skill cap slugs at 57; SkillExtension.tools() and _provider_tools() refuse names over 64 chars; live HOME tool list all <=64; regression tests red-on-base; AGENTS_LEARNING entry; merged to wisp-global",
       "steps": [
         {
           "id": "fix",
           "text": "slugify cap + advertisement guard + central _provider_tools filter, with tests",
-          "status": "pending"
+          "status": "done"
         },
         {
           "id": "verify",
           "text": "red-on-base proof, affected suites green, live tool list measured",
-          "status": "pending"
+          "status": "done"
         },
         {
           "id": "ship",
           "text": "learning entry, commit, fast-forward merge to wisp-global",
-          "status": "pending"
+          "status": "done"
         }
+      ],
+      "log": [
+        "2026-12-15 start",
+        "2026-12-15 check passed (1/1)",
+        "2026-12-15 done"
+      ],
+      "checks": [
+        "~/.venvs/wisp/bin/python -m pytest tests/test_skill_tool_name_length.py -q"
       ]
     }
   ]
