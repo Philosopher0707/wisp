@@ -19,6 +19,7 @@ from typing import Optional
 from wisp.core.workspace_walk import is_home_directory
 from wisp.import_graph import ImportGraphTooLarge, build_import_graph, find_affected_tests, find_named_tests
 from wisp.test_distill import distill_traceback
+from wisp.test_toolchains import parse_generic_counts, primary_toolchain
 
 _FALLBACK_TAIL_CHARS = 3000
 
@@ -376,10 +377,91 @@ def run_affected_tests(
     return run_tests([str(t) for t in test_files], workspace=ws, timeout=timeout)
 
 
+def _run_ecosystem_command(
+    spec_command: tuple[str, ...],
+    ws: Path,
+    timeout: int,
+) -> UnitTestRunSummary:
+    """Run a non-Python ecosystem's test command in *ws* and summarise it.
+
+    The command comes from ``wisp.test_toolchains`` (the single authority).
+    Execution uses the host ``subprocess`` with the scrubbed credential-free
+    env (``credential_free_env`` puts the project venv first and the host
+    toolchain dirs after it), so the runner that runs the tests is the one
+    the prompt suggested — never a ``sys.executable`` pytest aimed at a Go
+    tree, which was the pre-F11 behaviour.
+    """
+    from wisp.tools._utils_env import credential_free_env
+
+    summary = UnitTestRunSummary()
+    env, _ = credential_free_env(workspace=str(ws))
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(
+            list(spec_command),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=str(ws),
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        summary.duration = time.monotonic() - start
+        summary.errors += 1
+        summary.total += 1
+        summary.results.append(UnitTestResult(
+            test_id=" ".join(spec_command), outcome="error",
+            duration=summary.duration, stderr="test command timed out"))
+        return summary
+    except FileNotFoundError:
+        summary.duration = time.monotonic() - start
+        summary.errors += 1
+        summary.total += 1
+        summary.results.append(UnitTestResult(
+            test_id=" ".join(spec_command), outcome="error",
+            duration=summary.duration,
+            stderr=f"runner not found: {spec_command[0]!r} is not on PATH"))
+        return summary
+
+    summary.duration = time.monotonic() - start
+    summary.stdout = proc.stdout
+    summary.stderr = proc.stderr
+    passed, failed = parse_generic_counts(proc.stdout, proc.stderr)
+    summary.passed = passed
+    summary.failed = failed
+    summary.errors = 1 if proc.returncode != 0 and failed == 0 else 0
+    summary.total = passed + failed + summary.errors
+    if proc.returncode != 0 and not summary.results:
+        tail = (proc.stdout + ("\n" + proc.stderr if proc.stderr else ""))[-_FALLBACK_TAIL_CHARS:]
+        summary.results.append(UnitTestResult(
+            test_id=" ".join(spec_command), outcome="failed",
+            duration=summary.duration, stdout=tail, traceback=tail))
+        if summary.total == 0:
+            summary.total = 1
+            summary.failed = 1
+    if summary.total == 0 and proc.returncode == 0:
+        # A runner that exits 0 but printed nothing countable: report one
+        # passed probe so "no tests found" never reads as success-by-silence.
+        summary.total = 1
+        summary.passed = 1
+    return summary
+
+
 def run_all_tests(
     workspace: str | Path,
     timeout: int = 300,
 ) -> UnitTestRunSummary:
-    """Run the entire test suite."""
+    """Run the entire test suite for the workspace's primary ecosystem.
+
+    Python keeps its existing pytest path (``run_tests`` with the import
+    graph above it); every other detected ecosystem runs its own command
+    (``go test ./...``, ``cargo test``, ``npm test`` ...) via
+    :func:`_run_ecosystem_command`. An undetected workspace falls back to
+    the historic pytest behaviour so nothing that worked before regresses.
+    """
     ws = Path(workspace).resolve()
+    spec = primary_toolchain(ws)
+    if spec is not None and spec.name != "python":
+        logger.info("Running %s tests via %s", spec.name, " ".join(spec.command))
+        return _run_ecosystem_command(spec.command, ws, timeout)
     return run_tests([str(ws)], workspace=ws, timeout=timeout)

@@ -24,6 +24,13 @@ SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 def pty_tier(monkeypatch):
     monkeypatch.delenv("WISP_SANDBOX", raising=False)
     monkeypatch.setenv("PATH", SYSTEM_PATH)
+    # F11: credential_free_env now puts the host toolchain dirs (incl.
+    # /usr/local/bin, where this machine's docker lives) back on the sandbox
+    # PATH, so a bare PATH scrub no longer hides docker from the router.
+    # This fixture's whole point is the PTY tier, so empty the toolchain
+    # dirs explicitly instead of relying on PATH to hide a binary that
+    # legitimately belongs on the operator's PATH.
+    monkeypatch.setattr("wisp.tools._utils_env.host_toolchain_dirs", lambda: ())
     if shutil.which("docker"):
         pytest.skip("docker is installed in the system directories on this machine")
 

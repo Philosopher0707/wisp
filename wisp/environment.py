@@ -86,19 +86,19 @@ def _detect_package_managers(ws: Path) -> tuple[str, ...]:
 
 
 def _detect_verification_commands(ws: Path) -> tuple[str, ...]:
-    """Suggest verification commands based on the detected toolchain."""
+    """Suggest one verification command per detected ecosystem (F11).
+
+    The decision lives in ``wisp.test_toolchains`` — the single authority
+    ``test_runner`` also asks — so the prompt can never suggest a command
+    the runner cannot execute, nor vice versa. Lint suggestions stay here
+    (they are not test commands and have no runner dispatch).
+    """
+    from wisp.test_toolchains import detect_toolchains
+
     commands: list[str] = []
-    test_markers = (
-        (ws / "pytest.ini").exists()
-        or (ws / "pyproject.toml").exists()
-        or (ws / "setup.cfg").exists()
-        or any((ws / "tests").glob("test_*.py"))
-        or any(ws.glob("test_*.py"))
-        or any(ws.glob("*_test.py"))
-    )
-    if test_markers:
-        # Name `tests/` only when it is there: a project with its tests at the root got a command that exits 4 ("file or directory not found").
-        commands.append("python -m pytest tests/ -x -q" if (ws / "tests").is_dir() else "python -m pytest -x -q")
+    for spec in detect_toolchains(ws):
+        commands.append(" ".join(spec.command))
+    # Node script extras the test command does not cover (kept from before F11).
     if (ws / "package.json").exists():
         pkg = None
         try:
@@ -106,8 +106,6 @@ def _detect_verification_commands(ws: Path) -> tuple[str, ...]:
         except Exception:
             pkg = None
         scripts = (pkg or {}).get("scripts", {}) if isinstance(pkg, dict) else {}
-        if "test" in scripts:
-            commands.append("npm test")
         if "lint" in scripts:
             commands.append("npm run lint")
     # Linters for common configs

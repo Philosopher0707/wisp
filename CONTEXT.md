@@ -2680,3 +2680,8 @@ fail-closed loopback-only (PTY tier under a seatbelt profile,
 on every tier. Live matrix measured: default loopback OK / external
 blocked; bridge external 200. Tests:
 `tests/test_workspace_resolution.py`, `tests/test_sandbox_network.py`.
+
+
+## F11 multi-language tests (2026-12-15)
+
+`wisp/test_toolchains.py` — one authority: `detect_toolchains` (python/node/go/rust/java/ruby/php/dotnet/swift/make/cmake), `suggested_command`, `parse_generic_counts`. `environment.py` suggests one command per ecosystem; `test_runner.run_all_tests` dispatches non-Python ecosystems via `_run_ecosystem_command` (credential-free env, venv-first). `host_toolchain_dirs()` in `wisp/tools/_utils_env.py` puts brew/cargo/nvm/JDK dirs on the sandbox PATH after the project venv, before /usr/bin. Live matrix: Being python 37 in-sandbox; node/go/rust/ruby/java/make/C-via-make all green in the PTY sandbox; php/dotnet/swift/cmake detection+gate verified (binaries absent). Tests: `tests/test_toolchain_authority.py`.

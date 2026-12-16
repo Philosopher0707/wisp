@@ -11,6 +11,7 @@ Two tiers:
 
 import os
 import re
+from pathlib import Path
 
 # Keys that a hook subprocess is *allowed* to see.  Everything else is
 # stripped so that a compromised / self-installed hook cannot exfiltrate
@@ -135,6 +136,95 @@ def non_minimal_keys(extra: dict[str, str] | None = None) -> list[str]:
     return sorted(k for k in os.environ if k not in allowed)
 
 
+#: Host toolchain directories the sandbox PATH always offers (F11). The host
+#: shell builds PATH from ~/.zshenv (brew shellenv, cargo env, nvm default);
+#: the PTY/Docker tiers receive only the scrubbed ``PATH`` (usually the
+#: system default), so ``node``/``go``/``cargo`` were invisible to every
+#: command the agent ran. These are directories, not secrets: offering them
+#: leaks no credential, and the deny-list still strips every key that does.
+_HOST_TOOLCHAIN_DIRS: tuple[str, ...] = (
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "~/.cargo/bin",
+    "~/.local/bin",
+    "~/go/bin",
+    # JDK homes: `java` on this machine is the /usr/bin stub (no JDK), while the
+    # real javac 21 lives in the brew opt dir. Without it `mvn`/`gradle` tests
+    # cannot run in the sandbox even though the toolchain is installed.
+    "/opt/homebrew/opt/openjdk@21/bin",
+    "/opt/homebrew/opt/openjdk@17/bin",
+    "/opt/homebrew/opt/openjdk/bin",
+)
+
+
+def _nvm_default_bin() -> str:
+    """The nvm default-version bin dir, or ``""`` — mirrors ~/.zshenv."""
+    try:
+        default = Path("~/.nvm/alias/default").expanduser().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    cand = Path("~/.nvm/versions/node").expanduser() / default / "bin"
+    return str(cand) if cand.is_dir() else ""
+
+
+def host_toolchain_dirs() -> tuple[str, ...]:
+    """Existing host toolchain bin dirs, for the sandbox ``PATH`` (F11).
+
+    Order matters: Homebrew first (the operator's ``node``/``go``/``gradle``
+    live there), then the cargo/nvm/go-bin dirs the login shell adds.
+    Directories that do not exist are omitted — a PATH entry for a missing
+    dir is harmless but noise, and a missing dir usually means the toolchain
+    is not installed, which the prompt must not pretend otherwise.
+    """
+    out: list[str] = []
+    for cand in _HOST_TOOLCHAIN_DIRS:
+        resolved = str(Path(cand).expanduser())
+        if Path(resolved).is_dir() and resolved not in out:
+            out.append(resolved)
+    nvm = _nvm_default_bin()
+    if nvm and nvm not in out:
+        out.append(nvm)
+    return tuple(out)
+
+
+def _put_toolchains_on_path(env: dict[str, str]) -> None:
+    """Put the host toolchain dirs on ``PATH`` (after the project venv).
+
+    Called after ``_put_venv_first``: the venv stays first so the project's
+    interpreter wins. The toolchain dirs go *before* the inherited system
+    dirs, not after them — ``/usr/bin/java`` here is the no-JDK stub, so a
+    toolchain dir appended at the end would never win, and ``mvn``/``gradle``
+    tests would run (or fail) with the wrong ``java``. ``node``/``go``/
+    ``cargo`` resolve in the sandbox exactly as they do in the operator's
+    shell; the project venv still outranks every one of them.
+    """
+    dirs = list(host_toolchain_dirs())
+    if not dirs:
+        return
+    path = env.get("PATH", "")
+    parts = path.split(os.pathsep) if path else []
+    # _put_venv_first already ran: keep every existing entry's relative order
+    # (the project venv first), dedupe, then insert the toolchain dirs right
+    # after the leading run of existing entries that precede the first
+    # *system* dir. Simpler and safe: toolchain dirs go immediately after
+    # the pre-existing PATH head when that head is the venv, else at front.
+    # The invariant that matters: nothing we add may outrank the venv, and
+    # the toolchain dirs must outrank /usr/bin (the java stub lives there).
+    merged: list[str] = []
+    for d in parts:
+        if d not in merged:
+            merged.append(d)
+    # Insert toolchain dirs after the venv entry if present, else at front.
+    venv_idx = next((i for i, d in enumerate(merged) if d.endswith(os.path.join(".venv", "bin")) or d.endswith(os.path.join(".venv", "Scripts"))), -1)
+    insert_at = venv_idx + 1
+    for d in dirs:
+        if d in merged:
+            merged.remove(d)
+        merged.insert(insert_at, d)
+        insert_at += 1
+    env["PATH"] = os.pathsep.join(merged)
+
+
 def _put_venv_first(env: dict[str, str], workspace: str | None) -> None:
     """Prepend ``<workspace>/.venv/bin`` (``Scripts`` on Windows) to ``PATH``.
 
@@ -185,4 +275,5 @@ def credential_free_env(env: dict | None = None,
             continue
         out[k] = v
     _put_venv_first(out, workspace)
+    _put_toolchains_on_path(out)
     return out, stripped

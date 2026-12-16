@@ -157,6 +157,7 @@ class TestTheAgentBashGetsTheProjectsInterpreter:
 
     def test_no_venv_is_a_no_op(self, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", "/usr/bin:/bin")
+        monkeypatch.setattr("wisp.tools._utils_env.host_toolchain_dirs", lambda: ())
         from wisp.tools._utils_env import credential_free_env
 
         env, _ = credential_free_env(workspace=str(tmp_path))
@@ -164,6 +165,7 @@ class TestTheAgentBashGetsTheProjectsInterpreter:
 
     def test_no_workspace_is_a_no_op(self, monkeypatch):
         monkeypatch.setenv("PATH", "/usr/bin:/bin")
+        monkeypatch.setattr("wisp.tools._utils_env.host_toolchain_dirs", lambda: ())
         from wisp.tools._utils_env import credential_free_env
 
         env, _ = credential_free_env()
