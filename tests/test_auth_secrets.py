@@ -44,6 +44,15 @@ def test_no_false_positive_on_normal_code():
     assert redact(code) == code
 
 
+def test_no_false_positive_on_code_expressions():
+    for code in (
+        "const token = crypto.randomBytes(24).toString('hex');",
+        "api_key = os.environ['OPENAI_API_KEY']",
+        "const token = readToken();",
+    ):
+        assert redact(code) == code
+
+
 def test_audit_entry_contains_no_raw_secrets():
     from wisp.tools.audit import _build_entry
     entry = _build_entry(

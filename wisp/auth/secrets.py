@@ -18,13 +18,15 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")),
     # Vendor-prefixed key assignments have no \b boundary before the key
     # name (OPENAI_API_KEY), so the generic assignment below misses them.
+    # The value is a quoted string or a bare token that ends at a delimiter: an expression
+    # (`crypto.randomBytes(...)`, `process.env.TOKEN`, `read_token()`) is code, not a secret.
     ("provider-key-assignment", re.compile(
         r"(?i)\b(openai[_-]?api[_-]?key|anthropic[_-]?api[_-]?key)\b\s*[:=]\s*"
-        r"['\"]?([^'\"\s]{6,})['\"]?")),
+        r"(?:['\"]([^'\"\s]{6,})['\"]|([A-Za-z0-9_+/=~@!#%&*^?:,-]{6,}))(?=$|[\s,;)\]}#])")),
     ("sk-token", re.compile(r"\bsk-(ant|proj-)?[A-Za-z0-9\-_]{8,}\b")),
     ("secret-assignment", re.compile(
         r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd)\b\s*[:=]\s*"
-        r"['\"]?([^'\"\s]{6,})['\"]?")),
+        r"(?:['\"]([^'\"\s]{6,})['\"]|([A-Za-z0-9_+/=~@!#%&*^?:,-]{6,}))(?=$|[\s,;)\]}#])")),
 )
 
 REDACTED = "[REDACTED:{name}]"
@@ -56,7 +58,7 @@ def redact(text: str) -> str:
             )
         elif name in ("secret-assignment", "provider-key-assignment"):
             out = rx.sub(
-                lambda m: m.group(0).replace(m.group(2), REDACTED.format(name=name)),
+                lambda m: m.group(0).replace(m.group(m.lastindex), REDACTED.format(name=name)),
                 out,
             )
         else:

@@ -123,6 +123,10 @@ class TestTheEnvironmentBlockSaysWhereItApplies:
         block = self._block(tmp_path)
         assert "run_bash" in block and "sandbox" in block.lower()
 
+    def test_it_names_the_sandbox_workspace_mount(self, tmp_path):
+        block = self._block(tmp_path)
+        assert "`/workspace`" in block
+
 
 class TestVerificationCommandsFollowWhereTheTestsAre:
     """The detected pytest command named `tests/` whenever any pytest marker existed, so a project with its tests at the root got a command that exits 4 (no such directory)."""

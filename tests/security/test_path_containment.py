@@ -87,6 +87,19 @@ class TestCorpus:
     def test_root_itself_allowed(self, tmp_path):
         assert resolve_contained(str(tmp_path), ".") == os.path.realpath(str(tmp_path))
 
+    def test_sandbox_workspace_alias_resolves_inside_workspace(self, tmp_path):
+        ws = _ws(tmp_path)
+        assert resolve_contained(ws, "/workspace") == os.path.realpath(ws)
+        assert resolve_contained(ws, "/workspace/a.py") == os.path.realpath(os.path.join(ws, "a.py"))
+        from wisp.tools._utils import _resolve_path
+        assert str(_resolve_path("/workspace/a.py", ws)) == os.path.realpath(os.path.join(ws, "a.py"))
+        with pytest.raises(ValueError):
+            resolve_contained(ws, "/workspace/../e.py")
+        with pytest.raises(ValueError):
+            resolve_contained(ws, "/workspace/outlink/x.py")
+        with pytest.raises(ValueError):
+            resolve_contained(ws, "/workspace2/a.py")
+
     def test_nonexistent_inside_allowed(self, tmp_path):
         out = resolve_contained(str(tmp_path), "new/sub/file.py")
         assert out.endswith(os.path.join("new", "sub", "file.py"))

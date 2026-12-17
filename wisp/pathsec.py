@@ -103,6 +103,20 @@ def touches_protected_path(args: Mapping[str, object] | None) -> bool:
     )
 
 
+def _sandbox_workspace_rel(candidate: str) -> str | None:
+    """The workspace-relative part of the Docker sandbox's ``/workspace[/...]`` path, or None.
+
+    Inside ``run_bash`` the workspace is mounted at ``/workspace`` (``pwd`` says so), and
+    the model reuses that path for host-side file tools. They name the same tree; anything
+    escaping it still fails containment after the join.
+    """
+    if candidate == "/workspace":
+        return "."
+    if candidate.startswith("/workspace/"):
+        return candidate[len("/workspace/"):] or "."
+    return None
+
+
 def resolve_contained(root: str, candidate: str, *, allow_absolute: bool = True) -> str:
     """Resolve `candidate` against `root`; return the real path or raise.
 
@@ -125,7 +139,8 @@ def resolve_contained(root: str, candidate: str, *, allow_absolute: bool = True)
     if os.path.isabs(candidate):
         if not allow_absolute:
             raise ValueError(f"absolute path forbidden: {candidate!r}")
-        target = os.path.realpath(candidate)
+        rel = _sandbox_workspace_rel(candidate)
+        target = os.path.realpath(os.path.join(base, rel) if rel is not None else candidate)
     else:
         target = os.path.realpath(os.path.join(base, candidate))
     if target == base:

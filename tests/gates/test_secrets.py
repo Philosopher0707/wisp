@@ -80,10 +80,35 @@ class TestWhatIsDeliberatelyNot:
         "VeryLongCamelCaseIdentifierNameWithoutDigitsAtAll", "the quick brown fox jumps over the lazy dog repeatedly", "https://example.com/a/very/long/path/to/some/resource/page.html",
         "integrity sha512-" + "Zk9xQ2mV7bT4nRw8Yd3LpA6sJfH1uXe5Cg0B" * 2 + "==", "checksum: " + "Zk9xQ2mV7bT4nRw8Yd3LpA6sJfH1uXe5Cg0B", "etag W/\"" + "Zk9xQ2mV7bT4nRw8Yd3LpA6sJfH1uXe5Cg0B" + "\"",
         "x" * 40, "0" * 64, "short=abc", "password", "token", "def get_token(self): return self._token",
+        # Live false positives (2026-12-17): code expressions and identifiers are not secrets.
+        "const token = crypto.randomBytes(24).toString('hex');",
+        "const token = readToken();",
+        "api_key = os.environ['OPENAI_API_KEY']",
     ])
     def test_ordinary_text_is_untouched(self, text):
         r = scrub(text)
         assert r.clean and r.text == text, (text, r.findings)
+
+    def test_a_json_encoded_tool_result_does_not_span_lines(self):
+        """A JSON-encoded write_file diff is one physical line; `\\n` is still a line break."""
+        import json
+
+        diff = (
+            "/// Read credentials safely without exposing them.\n"
+            "const COMMON_INSTALL_FOLDERS = [\n"
+            "  '/usr/local/bin',\n"
+            "];\n"
+            "const token = crypto.randomBytes(24).toString('hex');\n"
+        )
+        payload = json.dumps({"status": "ok", "tool": "write_file", "data": {"diff": diff}})
+        r = scrub(payload)
+        assert r.clean and r.text == payload, r.findings
+
+    def test_a_quoted_or_bare_secret_assignment_is_still_caught(self):
+        secret = "Zk9xQ2mV7bT4nRw8Yd3LpA6sJfH1uXe5"
+        for text in (f'const token = "{secret}";', f"token={secret}", f"password: {secret}"):
+            r = scrub(text)
+            assert secret not in r.text and r.clean is False, (text, r.text)
 
 
 class TestInvariants:

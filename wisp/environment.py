@@ -169,5 +169,7 @@ def format_environment_block(snap: EnvironmentSnapshot) -> str:
     # statement about the host — and an agent that reads it as "my environment" will run a command
     # that does not exist where it runs.
     lines.append("- `run_bash` and `run_tests` execute in a sandbox container when one is available; "
-                 "its interpreter and toolchain can differ from the above.")
+                 "the workspace is mounted at `/workspace` there, and its interpreter and toolchain can "
+                 "differ from the above. File tools use the host path above (`/workspace/...` is accepted "
+                 "as an alias).")
     return "\n".join(lines)

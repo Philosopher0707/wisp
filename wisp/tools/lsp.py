@@ -28,6 +28,21 @@ def _get_lsp_server(path: str, workspace: str, lsp_manager=None):
     return (server, full_path)
 
 
+def _local_node_bin(workspace: str, name: str) -> str | None:
+    """A linter installed in the workspace's node_modules, or None.
+
+    Never `npx`: when the package is absent npx downloads it and the call sits on
+    the network until the 60s timeout, turning every write into a minute-long stall.
+    """
+    import os
+    from pathlib import Path
+
+    candidate = Path(workspace) / "node_modules" / ".bin" / name
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
+    return None
+
+
 def _python_syntax_check(full_path) -> str:
     """Syntax-only check with no side effects (compile() writes no __pycache__)."""
     try:
@@ -56,21 +71,31 @@ def tool_lsp_diagnostics(path: str, workspace: str = ".") -> str:
     if ext == ".py":
         return _python_syntax_check(full_path)
 
+    node_linters = {
+        ".ts": ("tsc", ["--noEmit"]),
+        ".tsx": ("tsc", ["--noEmit"]),
+        ".js": ("eslint", []),
+        ".jsx": ("eslint", []),
+    }
     linters = {
-        ".ts": ["npx", "tsc", "--noEmit"],
-        ".tsx": ["npx", "tsc", "--noEmit"],
-        ".js": ["npx", "eslint"],
-        ".jsx": ["npx", "eslint"],
         ".rs": ["cargo", "check"],
         ".go": ["go", "vet"],
     }
-    cmd = linters.get(ext)
-    if not cmd:
-        return f"No diagnostics available for {ext} files."
+    if ext in node_linters:
+        name, extra = node_linters[ext]
+        binary = _local_node_bin(workspace, name)
+        if binary is None:
+            return f"No diagnostics available for {ext} files ({name} is not installed in this workspace)."
+        cmd = [binary, *extra, str(full_path)]
+    else:
+        cmd = linters.get(ext)
+        if not cmd:
+            return f"No diagnostics available for {ext} files."
+        cmd = cmd + [str(full_path)]
 
     import subprocess
     try:
-        r = subprocess.run(cmd + [str(full_path)], capture_output=True, text=True,
+        r = subprocess.run(cmd, capture_output=True, text=True,
                           timeout=60, cwd=workspace)
         output = r.stdout + r.stderr
         if not output.strip():

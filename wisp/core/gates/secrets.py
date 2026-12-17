@@ -35,7 +35,8 @@ EXTRA_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
     ("url-credentials", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]{1,64}:([^\s/@]{3,128})@[^\s/]+", re.IGNORECASE)),
     ("env-secret-line", re.compile(
-        r"(?im)^\s*(?:export\s+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)[A-Z0-9_]*\s*=\s*['\"]?([^\s'\"#]{8,})")),
+        r"(?im)^\s*(?:export\s+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)[A-Z0-9_]*\s*=\s*"
+        r"(?:['\"]([^'\"\s]{8,})['\"]|([A-Za-z0-9_+/=~@!#%&*^?:,-]{8,}))(?=$|[\s,;)\]}#])")),
 )
 
 PLACEHOLDER = "[REDACTED:{kind}]"
@@ -81,9 +82,15 @@ def shannon_entropy(token: str) -> float:
 
 
 def _line_bounds(text: str, pos: int) -> tuple[int, int]:
-    start = text.rfind("\n", 0, pos) + 1
-    end = text.find("\n", pos)
-    return start, len(text) if end == -1 else end
+    # Tool results arrive as a JSON-encoded string, where a newline is the two characters
+    # `\n` on one physical line. Without treating that as a line break, "the same line"
+    # is the whole file and a credential word anywhere earlier makes every long
+    # identifier an entropy hit.
+    nl = text.rfind("\n", 0, pos) + 1
+    esc = text.rfind("\\n", 0, pos)
+    ls = max(nl, esc + 2 if esc != -1 else 0)
+    ends = [i for i in (text.find("\n", pos), text.find("\\n", pos)) if i != -1]
+    return ls, min(ends) if ends else len(text)
 
 
 def _inside_placeholder(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
