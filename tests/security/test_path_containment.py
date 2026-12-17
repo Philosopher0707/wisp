@@ -91,6 +91,7 @@ class TestCorpus:
         ws = _ws(tmp_path)
         assert resolve_contained(ws, "/workspace") == os.path.realpath(ws)
         assert resolve_contained(ws, "/workspace/a.py") == os.path.realpath(os.path.join(ws, "a.py"))
+        assert resolve_contained(ws, "/workspace//a.py") == os.path.realpath(os.path.join(ws, "a.py"))
         from wisp.tools._utils import _resolve_path
         assert str(_resolve_path("/workspace/a.py", ws)) == os.path.realpath(os.path.join(ws, "a.py"))
         with pytest.raises(ValueError):
@@ -99,6 +100,23 @@ class TestCorpus:
             resolve_contained(ws, "/workspace/outlink/x.py")
         with pytest.raises(ValueError):
             resolve_contained(ws, "/workspace2/a.py")
+
+    def test_sandbox_alias_is_disabled_when_host_has_a_real_workspace(self, tmp_path, monkeypatch):
+        import wisp.pathsec as pathsec
+
+        ws = _ws(tmp_path)
+        monkeypatch.setattr("wisp.pathsec._sandbox_alias_allowed", lambda base: False)
+        with pytest.raises(ValueError):
+            resolve_contained(ws, "/workspace/a.py")
+
+        base = os.path.realpath(ws)
+        orig_realpath, orig_lexists = os.path.realpath, os.path.lexists
+        monkeypatch.setattr(pathsec.os.path, "lexists", lambda p: p == "/workspace" or orig_lexists(p))
+        monkeypatch.setattr(
+            pathsec.os.path, "realpath",
+            lambda p: "/somewhere-else" if p == "/workspace" else orig_realpath(p),
+        )
+        assert pathsec._sandbox_alias_allowed(base) is False
 
     def test_nonexistent_inside_allowed(self, tmp_path):
         out = resolve_contained(str(tmp_path), "new/sub/file.py")

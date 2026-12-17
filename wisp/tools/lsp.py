@@ -29,17 +29,21 @@ def _get_lsp_server(path: str, workspace: str, lsp_manager=None):
 
 
 def _local_node_bin(workspace: str, name: str) -> str | None:
-    """A linter installed in the workspace's node_modules, or None.
+    """A linter from the nearest ``node_modules/.bin``, walking up for hoisted monorepo installs.
 
     Never `npx`: when the package is absent npx downloads it and the call sits on
     the network until the 60s timeout, turning every write into a minute-long stall.
+    ``shutil.which`` resolves platform shims (``.cmd`` on Windows) and checks the
+    executable bit.
     """
-    import os
+    import shutil
     from pathlib import Path
 
-    candidate = Path(workspace) / "node_modules" / ".bin" / name
-    if candidate.is_file() and os.access(candidate, os.X_OK):
-        return str(candidate)
+    current = Path(workspace).resolve()
+    for folder in (current, *current.parents):
+        found = shutil.which(name, path=str(folder / "node_modules" / ".bin"))
+        if found:
+            return found
     return None
 
 

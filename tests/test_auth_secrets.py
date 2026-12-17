@@ -49,8 +49,16 @@ def test_no_false_positive_on_code_expressions():
         "const token = crypto.randomBytes(24).toString('hex');",
         "api_key = os.environ['OPENAI_API_KEY']",
         "const token = readToken();",
+        "const token = process.env.TOKEN;",
+        "const secret = config.secret;",
     ):
         assert redact(code) == code
+
+
+def test_dotted_bare_secret_value_is_redacted():
+    for code, secret in (("password: hunter2.pass", "hunter2.pass"), ("password = abc.defgh", "abc.defgh")):
+        redacted = redact(code)
+        assert secret not in redacted and redacted != code
 
 
 def test_audit_entry_contains_no_raw_secrets():

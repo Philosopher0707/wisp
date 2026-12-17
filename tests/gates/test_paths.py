@@ -126,10 +126,18 @@ class TestToolArguments:
         assert not check_tool_args("write_file", {"path": "sub/a.py", "content": "x"}, ctx)
         assert not check_tool_args("write_file", {"path": os.path.join(ws, "a.py"), "content": "x"}, ctx)
 
-    def test_the_sandbox_workspace_path_is_an_alias_for_the_workspace(self, ctx):
+    def test_the_sandbox_workspace_path_is_an_alias_for_the_workspace(self, ctx, monkeypatch):
+        monkeypatch.setattr("wisp.pathsec._sandbox_alias_allowed", lambda base: True)
         assert not check_tool_args("write_file", {"path": "/workspace/sub/a.py", "content": "x"}, ctx)
+        assert not check_tool_args("write_file", {"path": "/workspace//sub/a.py", "content": "x"}, ctx)
         assert "OUTSIDE_WORKSPACE" in rules(check_tool_args("write_file", {"path": "/workspace/../etc/passwd", "content": "x"}, ctx))
         assert "OUTSIDE_WORKSPACE" in rules(check_tool_args("write_file", {"path": "/workspace-sibling/x", "content": "x"}, ctx))
+
+    def test_the_sandbox_workspace_path_is_an_alias_in_shell_writes(self, ctx, monkeypatch):
+        monkeypatch.setattr("wisp.pathsec._sandbox_alias_allowed", lambda base: True)
+        assert not [v for v in check_command("echo x > /workspace/out.txt", ctx) if v.layer == "path"]
+        assert not [v for v in check_command("rm /workspace/sub/a.py", ctx) if v.layer == "path"]
+        assert "OUTSIDE_WORKSPACE" in rules(check_command("echo x > /workspace/../etc/passwd", ctx))
 
     def test_a_symlink_escape_through_a_tool_path_is_refused(self, ws, outside, ctx):
         os.symlink(outside, os.path.join(ws, "link"))

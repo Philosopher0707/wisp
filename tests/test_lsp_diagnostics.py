@@ -31,3 +31,16 @@ def test_local_eslint_is_used_when_installed(tmp_path):
     result = tool_lsp_diagnostics("a.js", str(tmp_path))
     assert "Found issues (exit 1)" in result
     assert "no-unused-vars" in result
+
+
+def test_hoisted_parent_node_modules_linter_is_found(tmp_path):
+    local = tmp_path / "node_modules" / ".bin" / "eslint"
+    local.parent.mkdir(parents=True)
+    local.write_text("#!/bin/sh\necho 'no-unused-vars x'\nexit 1\n")
+    os.chmod(local, 0o755)
+    app = tmp_path / "packages" / "app"
+    app.mkdir(parents=True)
+    (app / "a.js").write_text("var x = 1\n")
+    result = tool_lsp_diagnostics("a.js", str(app))
+    assert "Found issues (exit 1)" in result
+    assert "no-unused-vars" in result

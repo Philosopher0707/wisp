@@ -8,6 +8,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# A dotted bare value that starts with a common receiver (`process.env.X`,
+# `config.secret`, `self.token`) is a code reference, not a secret.
+CODE_REF_PREFIX = (
+    r"(?!(?:process|import|os|sys|self|this|cls|config|settings|options|opts|args|"
+    r"kwargs|params|ctx|context|req|request|res|response|env|window|document|globalThis|"
+    r"module|exports|props|state|data|user|users|db|client|app|server)\.)"
+)
+
 # (pattern name, compiled regex). Order matters: specific before generic.
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
@@ -19,14 +27,17 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # Vendor-prefixed key assignments have no \b boundary before the key
     # name (OPENAI_API_KEY), so the generic assignment below misses them.
     # The value is a quoted string or a bare token that ends at a delimiter: an expression
-    # (`crypto.randomBytes(...)`, `process.env.TOKEN`, `read_token()`) is code, not a secret.
+    # (`crypto.randomBytes(...)`, `read_token()`) is code, not a secret. Dotted bare values
+    # (dotted passwords) are allowed unless they start like a code reference.
     ("provider-key-assignment", re.compile(
         r"(?i)\b(openai[_-]?api[_-]?key|anthropic[_-]?api[_-]?key)\b\s*[:=]\s*"
-        r"(?:['\"]([^'\"\s]{6,})['\"]|([A-Za-z0-9_+/=~@!#%&*^?:,-]{6,}))(?=$|[\s,;)\]}#])")),
+        r"(?:['\"]([^'\"\s]{6,})['\"]|" + CODE_REF_PREFIX
+        + r"([A-Za-z0-9_+/=~@!#%&*^?:,.-]{6,}))(?=$|[\s,;)\]}#])")),
     ("sk-token", re.compile(r"\bsk-(ant|proj-)?[A-Za-z0-9\-_]{8,}\b")),
     ("secret-assignment", re.compile(
         r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd)\b\s*[:=]\s*"
-        r"(?:['\"]([^'\"\s]{6,})['\"]|([A-Za-z0-9_+/=~@!#%&*^?:,-]{6,}))(?=$|[\s,;)\]}#])")),
+        r"(?:['\"]([^'\"\s]{6,})['\"]|" + CODE_REF_PREFIX
+        + r"([A-Za-z0-9_+/=~@!#%&*^?:,.-]{6,}))(?=$|[\s,;)\]}#])")),
 )
 
 REDACTED = "[REDACTED:{name}]"

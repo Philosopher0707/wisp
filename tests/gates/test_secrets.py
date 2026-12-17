@@ -83,11 +83,35 @@ class TestWhatIsDeliberatelyNot:
         # Live false positives (2026-12-17): code expressions and identifiers are not secrets.
         "const token = crypto.randomBytes(24).toString('hex');",
         "const token = readToken();",
+        "const token = process.env.TOKEN;",
+        "const secret = config.secret;",
         "api_key = os.environ['OPENAI_API_KEY']",
     ])
     def test_ordinary_text_is_untouched(self, text):
         r = scrub(text)
         assert r.clean and r.text == text, (text, r.findings)
+
+    @pytest.mark.parametrize("text,secret", [
+        ("password: hunter2.pass", "hunter2.pass"),
+        ("DB_PASSWORD=abc.defgh", "abc.defgh"),
+    ])
+    def test_dotted_bare_secret_is_caught(self, text, secret):
+        r = scrub(text)
+        assert r.clean is False and secret not in r.text, r
+
+    def test_literal_backslash_n_in_plain_text_is_not_a_line_break(self):
+        text = "secret C:\\new\\a1b2c3d4e5f6g7h8i9j0"
+        assert find(text), "the credential word on the same real line supplies context"
+        assert scrub(text).findings
+
+    def test_line_bounds_split_only_json_shaped_text(self):
+        from wisp.core.gates.secrets import _line_bounds
+
+        plain = "secret C:\\new\\a1b2c3d4e5f6g7h8i9j0"
+        assert _line_bounds(plain, plain.index("a1b2")) == (0, len(plain))
+        payload = '{"diff": "secret\\na1b2c3d4e5f6g7h8i9j0\\nnext"}'
+        ls, le = _line_bounds(payload, payload.index("a1b2"), json_escaped=True)
+        assert payload[ls:le] == "a1b2c3d4e5f6g7h8i9j0"
 
     def test_a_json_encoded_tool_result_does_not_span_lines(self):
         """A JSON-encoded write_file diff is one physical line; `\\n` is still a line break."""

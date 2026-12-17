@@ -113,8 +113,19 @@ def _sandbox_workspace_rel(candidate: str) -> str | None:
     if candidate == "/workspace":
         return "."
     if candidate.startswith("/workspace/"):
-        return candidate[len("/workspace/"):] or "."
+        return candidate[len("/workspace/"):].lstrip("/") or "."
     return None
+
+
+def _sandbox_alias_allowed(base: str) -> bool:
+    """Whether ``/workspace`` names this root on this host.
+
+    If the host has a real ``/workspace`` directory elsewhere (Linux host, sandbox off),
+    mapping the path onto the workspace would make the gate approve writes that land in
+    the real host directory. Inside Docker the gate runs on the host, where /workspace
+    normally does not exist.
+    """
+    return not os.path.lexists("/workspace") or os.path.realpath("/workspace") == base
 
 
 def resolve_contained(root: str, candidate: str, *, allow_absolute: bool = True) -> str:
@@ -140,6 +151,8 @@ def resolve_contained(root: str, candidate: str, *, allow_absolute: bool = True)
         if not allow_absolute:
             raise ValueError(f"absolute path forbidden: {candidate!r}")
         rel = _sandbox_workspace_rel(candidate)
+        if rel is not None and not _sandbox_alias_allowed(base):
+            rel = None
         target = os.path.realpath(os.path.join(base, rel) if rel is not None else candidate)
     else:
         target = os.path.realpath(os.path.join(base, candidate))
