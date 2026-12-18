@@ -17,8 +17,8 @@
       "note": "Owner's mission instruction ('do whatever you need to do… get all the requirement and start the workflow') authorizes local commits on feat/autonomous-production once node checks pass; no push, no merge."
     },
     "merge": {
-      "approved": false,
-      "note": "Owner decides: merge into origin/main / update ~/dev/wisp-global (what the `wisp` command runs) and push."
+      "approved": true,
+      "note": "Owner instructed 2026-12-18: 'merge it and push and continue the work, paid model live run last me karenge'. Merge feat/autonomous-production into origin/main (fast-forward, no squash) and fast-forward ~/dev/wisp-global; pre-merge checkpoint tag pushed first."
     },
     "paid-model": {
       "approved": false,
