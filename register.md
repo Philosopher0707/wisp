@@ -22,7 +22,7 @@
 > `—` therefore means *no catch inside these roots*, which is **not** the same claim as
 > *unhandled* — see §(c).
 >
-> Generated 2026-09-30 at `ccdcf1a` · **57 classes** · **314 raise sites** · **70 catch sites** · **9 with no test naming them**.
+> Generated 2026-09-30 at `e87811a` · **57 classes** · **314 raise sites** · **70 catch sites** · **9 with no test naming them**.
 
 ---
 
@@ -35,7 +35,7 @@
 | `ApprovalTimeout` | `Exception` | verdict | approval | `wisp/exceptions.py:33` | 1 | `wisp/transport/cli.py:923` | `wisp/core/approval_gate.py:128`, `wisp/multi_agent/approval_relay.py:66`, `wisp/tool_executor.py:895` | — |
 | `_TransientOpenError` | `Exception` | recoverable | provider | `wisp/core/provider_stream.py:44` | 1 | `wisp/core/provider_stream.py:235` | `wisp/core/provider_stream.py:342` | — |
 | `FirstTokenTimeout` | `asyncio.TimeoutError` | recoverable | subagent | `wisp/multi_agent/_runner.py:186` | 1 | `wisp/multi_agent/_runner.py:246` | `wisp/multi_agent/_runner.py:481`, `wisp/multi_agent/_runner.py:786`, `wisp/multi_agent/_runner.py:966` | — |
-| `CircuitOpenError` | `Exception` | recoverable | provider | `wisp/infra/circuit_breaker.py:175` | 2 | `wisp/infra/circuit_breaker.py:93` | `wisp/core/stateless.py:1377` | — |
+| `CircuitOpenError` | `Exception` | recoverable | provider | `wisp/infra/circuit_breaker.py:175` | 2 | `wisp/infra/circuit_breaker.py:93` | `wisp/core/stateless.py:1387` | — |
 | `CircuitBreakerOpenError` | `Exception` | recoverable | subagent | `wisp/multi_agent/_circuit_breaker.py:102` | 1 | `wisp/multi_agent/_circuit_breaker.py:44` | — | — |
 | `_Exit` | `Exception` | recoverable | cli | `wisp/review/cli.py:32` | 1 | `wisp/review/cli.py:48` | `wisp/review/cli.py:141`, `wisp/review/cli.py:202` | — |
 | `OllamaError` | `Exception` | recoverable | provider | `wisp/ollama_client.py:46` | 10 | `wisp/ollama_client.py:273` | `wisp/ollama_client.py:288`, `wisp/ollama_client.py:427` | — |
@@ -53,10 +53,10 @@
 | `GrowthBudgetExceeded` | `RuntimeError` | guard | plan | `wisp/core/task_graph.py:600` | 2 | `wisp/core/task_graph.py:620` | — | — |
 | `TrustViolation` | `RuntimeError` | guard | context | `wisp/core/context_trust.py:95` | 1 | `wisp/core/context_trust.py:287` | — | — |
 | `ContextOverflow` | `RuntimeError` | guard | context | `wisp/core/context_trust.py:104` | 1 | `wisp/core/context_trust.py:314` | — | — |
-| `CriteriaDeclarationRejected` | `Exception` | guard | turn | `wisp/core/convergence.py:674` | 9 | `wisp/core/convergence.py:783` | `wisp/autonomous.py:341`, `wisp/autonomous_repl.py:70` | ADR-0050 |
+| `CriteriaDeclarationRejected` | `Exception` | guard | turn | `wisp/core/convergence.py:674` | 9 | `wisp/core/convergence.py:783` | `wisp/autonomous.py:341`, `wisp/autonomous_repl.py:76` | ADR-0050 |
 | `ReplayDivergence` | `RuntimeError` | guard | persist | `wisp/core/replay_digest.py:64` | 2 | `wisp/core/replay_digest.py:125` | `wisp/core/runtime.py:1907` | — |
 | `MemoryStoreError` | `RuntimeError` | guard | persist | `wisp/memory.py:63` | 2 | `wisp/memory.py:210` | `wisp/__main__.py:325`, `wisp/memory.py:256`, `wisp/memory.py:288`, `wisp/tools/memory.py:38` | — |
-| `ImportGraphTooLarge` | `RuntimeError` | guard | tool | `wisp/import_graph.py:25` | 1 | `wisp/import_graph.py:133` | `wisp/test_runner.py:353` | — |
+| `ImportGraphTooLarge` | `RuntimeError` | guard | tool | `wisp/import_graph.py:25` | 1 | `wisp/import_graph.py:133` | `wisp/test_runner.py:354` | — |
 | `WalkBudgetExceeded` | `RuntimeError` | guard | tool | `wisp/core/workspace_walk.py:39` | 1 | `wisp/core/workspace_walk.py:130` | `wisp/import_graph.py:132` | — |
 | `JobLimitError` | `ToolError` | guard | tool | `wisp/jobs/spawn.py:20` | 2 | `wisp/jobs/spawn.py:41` | — | — |
 | `SourceError` | `Exception` | fault | cli | `wisp/review/source.py:39` | 15 | `wisp/review/source.py:59` | `wisp/review/cli.py:152`, `wisp/review/source.py:202`, `wisp/review/source.py:235` | — |
@@ -67,7 +67,7 @@
 | `SearchReplaceError` | `ValueError` | fault | tool | `wisp/core/mutator/search_replace.py:38` | 3 | `wisp/core/mutator/search_replace.py:59` | — | — |
 | `JsonExtractionError` | `RuntimeError` | fault | provider | `wisp/structured_output.py:28` | 3 | `wisp/structured_output.py:160` | — | — |
 | `DockerUnavailable` | `RuntimeError` | fault | bench | `wisp/benchmark/adapters/docker_backend.py:35` | 4 | `wisp/benchmark/adapters/docker_backend.py:47` | `wisp/benchmark/adapters/docker_backend.py:74`, `wisp/benchmark/adapters/docker_backend.py:111` | — |
-| `TierUnavailable` | `Exception` | recoverable | tool | `wisp/sandbox/__init__.py:53` | 3 | `wisp/sandbox/__init__.py:320` | `wisp/sandbox/router.py:287` | — |
+| `TierUnavailable` | `Exception` | recoverable | tool | `wisp/sandbox/__init__.py:54` | 3 | `wisp/sandbox/__init__.py:457` | `wisp/sandbox/router.py:334` | — |
 | `ExportRefused` | `Exception` | fault | observe | `wisp/trace/otlp.py:24` | 1 | `wisp/trace/otlp.py:50` | — | — |
 | `AclError` | `ValueError` | fault | net | `wisp_net/acl.py:30` | 9 | `wisp_net/acl.py:38` | `wisp_net/sim/config.py:97` | — |
 | `ApprovalError` | `ValueError` | fault | net | `wisp_net/governance/control.py:37` | 4 | `wisp_net/governance/control.py:64` | — | — |

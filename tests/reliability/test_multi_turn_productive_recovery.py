@@ -57,7 +57,7 @@ NO_PROGRESS = ProgressVerdict.NO_PROGRESS
 UNDETERMINABLE = ProgressVerdict.PROGRESS_UNDETERMINABLE
 
 PYTEST = (sys.executable, "-m", "pytest", "tests", "-q",
-          "-p", "no:cacheprovider")
+          "-p", "no:cacheprovider", "-p", "no:asyncio")
 
 OBJECTIVE_TEXT = "implement the remaining functions so the suite passes"
 

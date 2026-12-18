@@ -19,7 +19,9 @@ The router passes the Docker network through unchanged, so
 
 from __future__ import annotations
 
+import shutil
 
+import pytest
 
 from wisp.sandbox import sandbox_network, sandbox_network_allowance
 
@@ -48,6 +50,10 @@ class TestPtyTierNetworkPosture:
     profile that denies non-loopback network; full gets none (host
     network, unchanged behaviour)."""
 
+    @pytest.mark.skipif(
+        shutil.which("sandbox-exec") is None,
+        reason="macOS seatbelt sandbox-exec unavailable; the PTY tier degrades with a warning",
+    )
     def test_loopback_posture_builds_a_denying_profile(self, monkeypatch):
         from wisp.sandbox.router import _pty_network_profile
 

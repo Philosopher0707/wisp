@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from wisp.sandbox import DockerSandbox
+from wisp.sandbox import DockerSandbox, TierUnavailable
 from wisp.sandbox.router import SandboxRouter
 
 
@@ -133,8 +133,10 @@ async def test_workspace_routers_have_isolated_docker_lifecycle(
     assert ["docker", "run", "-d", "--name", docker_b.container_name] == (
         docker_commands[3][:5]
     )
-    assert exec_commands[0][4] == docker_a.container_name
-    assert exec_commands[1][4] == docker_b.container_name
+    assert docker_a.container_name in exec_commands[0]
+    assert docker_b.container_name not in exec_commands[0]
+    assert docker_b.container_name in exec_commands[1]
+    assert docker_a.container_name not in exec_commands[1]
 
     docker_a.cleanup()
     assert docker_a._container_ready is False
@@ -163,7 +165,7 @@ def test_cleanup_removes_partial_start_container(tmp_path, monkeypatch):
 
     monkeypatch.setattr("wisp.sandbox.subprocess.run", _fake_run)
 
-    with pytest.raises(RuntimeError, match="container start failed"):
+    with pytest.raises(TierUnavailable, match="container start failed"):
         sandbox._ensure_container()
 
     assert sandbox._container_ready is False

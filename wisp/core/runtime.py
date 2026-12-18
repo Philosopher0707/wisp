@@ -1942,9 +1942,9 @@ class AgentRuntime:
                 # second.
                 from wisp.core.action_key import action_key as _digest
 
-                def _action_for(cid: str):
+                def _action_for(cid: str) -> dict[str, Any] | None:
                     for a in unresolved:
-                        if str(a.get("tool_call_id", "")) == cid:
+                        if isinstance(a, dict) and str(a.get("tool_call_id", "")) == cid:
                             return a
                     for call in getattr(replayed, "tool_calls", []) or []:
                         cid_of = str(call.get("tool_call_id", ""))
@@ -1956,7 +1956,7 @@ class AgentRuntime:
                         except Exception:
                             continue
                         for a in unresolved:
-                            if str(a.get("action_key", "")) == key:
+                            if isinstance(a, dict) and str(a.get("action_key", "")) == key:
                                 return a
                     return None
 

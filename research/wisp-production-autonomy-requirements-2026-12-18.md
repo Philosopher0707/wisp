@@ -74,5 +74,37 @@ model runs, downloads and deletions remain operator gates.
 ## Workflow nodes
 
 `plan/workflow.json`: `p0-requirements` → `p1-sandbox-toolchain` → `p2-worktree-git-parity` →
-`p3-criteria-routing` / `p4-flags-pins` → `p5-unattended-resume` → `p6-live-proof`.
+`p3-criteria-routing` / `p4-flags-pins` → `p5-unattended-resume` → `p6-live-proof` → `p7-ci-green`.
 Every node carries runnable `checks`; `plan/WORKFLOW.md` is generated from the graph.
+
+## Follow-up 2026-12-18 — merged, pushed, main CI fixes
+
+Owner approved merge and push (`merge it and push...`). `feat/autonomous-production` was
+fast-forwarded into `origin/main` (`e87811a`), the pre-merge state was tagged and pushed as
+`checkpoint/2026-12-18/pre-merge-autonomous-production`, and `~/dev/wisp-global` was pulled to
+`e87811a`.
+
+The CI run on `e87811a` exposed failures outside the earlier local gate, fixed in node
+`p7-ci-green`:
+
+- `tests/test_config_truth.py` loaded a temp `.env` via `load_user_env` and left
+  `WISP_TOOL_PROFILE=full` in `os.environ`; now popped in `finally`. This was the root cause of
+  5 order-dependent `tests/test_tool_profile.py` failures in the full suite.
+- `register.md` was stale (line-number drift) and the `TierUnavailable` definition pin moved to
+  `wisp/sandbox/__init__.py:54`; regenerated with `scripts/derive_register.py`.
+- `tests/test_sandbox_loop.py` expected `RuntimeError` on a failed container start (now
+  `TierUnavailable`) and assumed the container name at exec index 4 (exec now carries git `-e`
+  options first); assertions updated.
+- `tests/test_sandbox_network.py::test_loopback_posture_builds_a_denying_profile` now skips when
+  macOS `sandbox-exec` is unavailable (Linux CI).
+- `tests/test_toolchain_authority.py::test_toolchain_dirs_on_path` is platform-neutral and checks
+  returned host toolchain dirs are on the sandbox `PATH`.
+- `tests/reliability/test_multi_turn_productive_recovery.py` probe disables unrelated
+  `pytest-asyncio` autoload (`-p no:asyncio`), keeping deprecation warnings from crowding
+  `output_tail`.
+- `wisp/core/runtime.py` recovery `_action_for` is strict-typed (`dict[str, Any] | None` with a
+  dict guard), satisfying the mypy gate.
+
+Evidence (`workflow.py check p7-ci-green`, all exit 0): `ruff check wisp/ wisp_net/ tests/`;
+`mypy` (8 source files); `derive_register.py` + register/flags pins (41 passed); combined
+changed-surface pytest (540 passed, ~59s).

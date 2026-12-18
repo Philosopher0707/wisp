@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from wisp.config import WISP_CONFIG_DIR, WispConfig
@@ -148,10 +150,13 @@ def test_setting_source_names_env_file_after_console_load(tmp_path, monkeypatch)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("WISP_TOOL_PROFILE", raising=False)
     user_env.LOADED_ENV_FILE_KEYS.discard("WISP_TOOL_PROFILE")
-    loaded = user_env.load_user_env(env_file)
-    assert loaded == ["WISP_TOOL_PROFILE"]
-    assert setting_source("tool_profile") == "env file"
-    user_env.LOADED_ENV_FILE_KEYS.discard("WISP_TOOL_PROFILE")
+    try:
+        loaded = user_env.load_user_env(env_file)
+        assert loaded == ["WISP_TOOL_PROFILE"]
+        assert setting_source("tool_profile") == "env file"
+    finally:
+        os.environ.pop("WISP_TOOL_PROFILE", None)
+        user_env.LOADED_ENV_FILE_KEYS.discard("WISP_TOOL_PROFILE")
 
 
 def test_setting_source_defaults_when_unset(tmp_path, monkeypatch):

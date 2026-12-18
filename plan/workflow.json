@@ -197,6 +197,35 @@
         "2026-12-18 check passed (2/2)",
         "2026-12-18 done"
       ]
+    },
+    {
+      "id": "p7-ci-green",
+      "title": "Make main CI green: clean leaked env, regenerate register, stale sandbox tests, platform gates, deterministic recovery fixture, strict mypy",
+      "deps": [
+        "p6-live-proof"
+      ],
+      "gate": "commit",
+      "steps": [
+        "tests/test_config_truth.py: finally-pop WISP_TOOL_PROFILE after load_user_env so test_tool_profile is order-independent",
+        "regenerate register.md and update the TierUnavailable definition pin in scripts/derive_register.py",
+        "tests/test_sandbox_loop.py: expect TierUnavailable on failed start; assert container target by membership (exec now carries -e env flags)",
+        "tests/test_sandbox_network.py: skip seatbelt-specific profile test where sandbox-exec is unavailable",
+        "tests/test_toolchain_authority.py: platform-neutral host toolchain dirs assertion",
+        "tests/reliability/test_multi_turn_productive_recovery.py: disable unrelated pytest-asyncio plugin in fixture probe so warnings do not crowd output_tail",
+        "wisp/core/runtime.py: strict return annotation and dict guard in recovery _action_for"
+      ],
+      "done_when": "ruff, mypy, register/current-flags pins and combined changed-surface pytest all exit 0",
+      "status": "done",
+      "checks": [
+        "$HOME/.venvs/wisp/bin/python -m ruff check wisp/ wisp_net/ tests/",
+        "$HOME/.venvs/wisp/bin/python -m mypy",
+        "$HOME/.venvs/wisp/bin/python scripts/derive_register.py && PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/reliability/test_register_pins.py tests/reliability/test_current_flags_pins.py -q -p no:cacheprovider",
+        "TH=$(mktemp -d \"${TMPDIR:-/tmp}/wisp-p7.XXXXXX\"); env -u WISP_TOOL_PROFILE -u WISP_SANDBOX_NETWORK HOME=\"$TH\" PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_sandbox.py tests/test_sandbox_git_metadata_readonly.py tests/test_sandbox_network.py tests/test_preflight_doctor.py tests/test_repl_converge.py tests/test_converge_revert.py tests/test_unattended_auto_approve.py tests/reliability/test_current_flags_pins.py tests/reliability/test_next_convergence_controller.py tests/reliability/test_next_autonomous_wiring.py tests/reliability/test_criteria_derivation_authority.py tests/reliability/test_structured_criteria.py tests/reliability/test_objective_flag_composition.py tests/test_config_truth.py tests/test_tool_profile.py tests/test_sandbox_loop.py tests/test_toolchain_authority.py tests/reliability/test_multi_turn_productive_recovery.py tests/reliability/test_register_pins.py -q -p no:cacheprovider; rc=$?; rm -rf \"$TH\"; exit $rc"
+      ],
+      "log": [
+        "2026-12-18 check passed (4/4)",
+        "2026-12-18 done"
+      ]
     }
   ]
 }

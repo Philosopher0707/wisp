@@ -35,3 +35,15 @@ extensions.worktreeConfig, criteria flags, assess declared, CURRENT_FLAGS pins, 
   pins); ruff clean on changed files.
 - Full 11k suite and pty suites not rerun; paid-model live run not done (gate closed).
 - Merge into `origin/main` / updating `~/dev/wisp-global` and push remain operator gates.
+
+## Follow-up (2026-12-18, same session)
+
+- Operator approved merge/push; `origin/main` fast-forwarded to `e87811a` and `~/dev/wisp-global`
+  pulled to `e87811a` (pre-merge tag `checkpoint/2026-12-18/pre-merge-autonomous-production`).
+- CI on `e87811a` exposed failures fixed in workflow node `p7-ci-green`: leaked
+  `WISP_TOOL_PROFILE` in `test_config_truth.py`, stale `register.md` + `TierUnavailable` pin,
+  stale sandbox exec/TierUnavailable assertions, Linux-unsafe seatbelt/toolchain tests, warning
+  crowding recovery `output_tail`, and a strict mypy annotation in `runtime._action_for`.
+- Local checks after fixes: ruff clean, mypy clean (8 files), register/flags pins 41 passed,
+  combined changed-surface 540 passed. Full suite remains verified by GitHub CI on `main`.
+- Paid-model live session still deferred to the end, per operator.

@@ -5,6 +5,7 @@ Red-on-base: this module imported nothing that existed before F11.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -128,15 +129,15 @@ class TestRunTestsDispatch:
 
 
 class TestSandboxPath:
-    def test_toolchain_dirs_on_path(self, tmp_path, monkeypatch):
+    def test_toolchain_dirs_on_path(self, tmp_path):
         from wisp.tools._utils_env import credential_free_env, host_toolchain_dirs
         dirs = host_toolchain_dirs()
-        # This machine: brew + cargo + nvm bins must be offered.
-        assert any("/opt/homebrew/bin" == d for d in dirs) or dirs == ()
+        assert all(Path(d).is_dir() for d in dirs)
+        if Path("/opt/homebrew/bin").is_dir():
+            assert "/opt/homebrew/bin" in dirs
         env, _ = credential_free_env(workspace=str(tmp_path))
         path = env.get("PATH", "")
-        if dirs:
-            assert all(d in path.split(":") for d in dirs), path
+        assert all(d in path.split(os.pathsep) for d in dirs), path
 
     def test_project_venv_still_first(self, tmp_path):
         from wisp.tools._utils_env import credential_free_env
