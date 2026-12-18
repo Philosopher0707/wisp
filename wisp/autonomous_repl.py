@@ -61,12 +61,18 @@ def attempts_from_env(environ: Mapping[str, str] | None = None) -> int:
 
 
 def assess(objective: str, workspace: str) -> Assessment:
-    """Can the host verify this objective? Only if the user STATED a checkable end ("make the suite pass") or named a symbol to define.
+    """Can the host verify this objective? Only if the user STATED a checkable end ("make the suite pass"), declared a `--- criteria ---` block, or named a symbol to define.
 
-    The words come from the derivation's own reasons (`stated` / `unstated` / `undetermined`), not from a keyword list of ours.
+    The words come from the derivation's own reasons (`stated` / `declared` / `unstated` / `undetermined`), not from a keyword list of ours. The two criteria flags are read here exactly as `converge_on_objective` reads them, so the gate cannot refuse an objective the loop would measure.
     """
     try:
-        derivation = explain_acceptance(objective, workspace)
+        from wisp.autonomous import _strict_derivation_enabled, _structured_declaration_enabled
+
+        derivation = explain_acceptance(
+            objective, workspace,
+            strict=_strict_derivation_enabled(),
+            use_declaration=_structured_declaration_enabled(),
+        )
     except CriteriaDeclarationRejected as exc:
         return Assessment(False, f"the criteria declaration in the objective was rejected: {str(exc)[:200]}")
     except Exception as exc:  # noqa: BLE001 — an unreadable workspace is "cannot verify", not a crash
@@ -74,6 +80,8 @@ def assess(objective: str, workspace: str) -> Assessment:
     conditions = tuple(c.description for c in derivation.criteria if c.required)
     if any(reason == "stated" for _cid, reason, _span in derivation.reasons):
         return Assessment(True, "the objective states that the tests must pass", conditions)
+    if any(reason == "declared" for _cid, reason, _span in derivation.reasons):
+        return Assessment(True, "the objective declares criteria the harness can measure", conditions)
     if any(c.required and c.criteria_id.startswith("symbol:") for c in derivation.criteria):
         return Assessment(True, "the objective names a symbol that must exist", conditions)
     return Assessment(False, "nothing in the objective says what would show it is done", conditions)

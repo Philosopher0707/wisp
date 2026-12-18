@@ -14,13 +14,20 @@
 # Pinned to the same minor as the project's own interpreter: the prompt advertises a Python
 # version, and a sandbox on a different one makes that statement false for the environment the
 # agent's `run_bash` actually executes in.
+#
+# The apt set is the workspace toolchain the sandbox must offer to reach host parity: git for
+# status/commit, node+npm for JavaScript projects, curl for network checks, ripgrep for search,
+# build-essential for native dependencies. Build it once and the code prefers the tag
+# `wisp-sandbox:latest` automatically:
+#   docker build -f docker/wisp-sandbox.Dockerfile -t wisp-sandbox:latest .
 FROM python:3.12-slim
 
 # The project's own test suite shells out to `git` (e.g. `collect_environment` reads the branch
 # and commit), so the sandbox needs it — without it those tests fail inside the container for a
 # reason that has nothing to do with the change under test.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates \
+ && apt-get install -y --no-install-recommends \
+      git ca-certificates curl nodejs npm ripgrep build-essential \
  && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml /tmp/pyproject.toml

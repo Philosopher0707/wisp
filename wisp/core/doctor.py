@@ -895,9 +895,20 @@ async def check_sandbox_image_deep(
         # Probe each binary separately and tag the output, so a failure names *which* tool is
         # missing rather than reporting an exit code. The first version chained them with `&&` and
         # said "failed (exit 1)" while the cause — `No module named pytest` — sat unread in stderr.
+        from wisp.config import safe_getcwd
+        from wisp.test_toolchains import primary_toolchain
+
+        ws = str(Path(workspace).resolve()) if workspace else safe_getcwd()
+        spec = primary_toolchain(ws)
+        exe = spec.command[0] if spec else ""
+        details["workspace"] = ws
+        details["toolchain"] = spec.name if spec else ""
+        details["toolchain_exe"] = exe
         probe = ("echo \"PY=$(python3 --version 2>&1)\"; "
                  "echo \"PT=$(python3 -m pytest --version 2>&1)\"; "
                  "echo \"GT=$(git --version 2>&1)\"")
+        if exe and exe not in ("python", "python3"):
+            probe += f"; echo \"TC=$(command -v {exe} 2>&1 || echo MISSING)\""
         proc = await asyncio.create_subprocess_exec(
             docker, "run", "--rm", "--network", "none", "--entrypoint", "sh", img, "-c", probe,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -926,11 +937,12 @@ async def check_sandbox_image_deep(
         found = {}
         for line in out.splitlines():
             key, _, value = line.partition("=")
-            if key in ("PY", "PT", "GT"):
+            if key in ("PY", "PT", "GT", "TC"):
                 found[key] = value.strip()
         details["python"] = found.get("PY", "")
         details["pytest"] = found.get("PT", "")
         details["git"] = found.get("GT", "")
+        details["toolchain_found"] = found.get("TC", exe if exe in ("python", "python3") else "")
 
         missing = []
         if not details["python"].startswith("Python"):
@@ -940,13 +952,26 @@ async def check_sandbox_image_deep(
         # word passed an image that has no pytest at all.
         if not details["pytest"].lower().startswith("pytest"):
             missing.append(f"the test runner ({details['pytest'][:80] or 'absent'})")
+        if not details["git"].startswith("git version"):
+            missing.append(f"git ({details['git'][:80] or 'absent'})")
+        if exe and exe not in ("python", "python3"):
+            tc = details["toolchain_found"]
+            if not tc or tc.endswith("MISSING"):
+                missing.append(f"the {details['toolchain']} toolchain ({exe})")
         if missing:
+            remedy = (
+                "; build the toolchain image: docker build -t wisp-sandbox:latest "
+                "-f docker/wisp-sandbox.Dockerfile docker (or set WISP_SANDBOX_IMAGE)"
+                if any("toolchain" in m or "git" in m or "test runner" in m for m in missing) else ""
+            )
             return CheckResult(name, commit, CheckStatus.FAIL,
-                               f"{img} cannot run the prompt's suggested verification command — "
-                               f"missing {', '.join(missing)}",
+                               f"{img} cannot run the workspace's commands — "
+                               f"missing {', '.join(missing)}{remedy}",
                                latency, details)
         return CheckResult(name, commit, CheckStatus.OK,
-                           f"{details['python']} · {details['pytest']}", latency, details)
+                           f"{details['python']} · {details['pytest']}"
+                           + (f" · {details['toolchain_exe']}" if exe and exe not in ('python', 'python3') else ""),
+                           latency, details)
     except Exception as e:
         logger.debug("sandbox_image_deep check failed: %s", e, exc_info=True)
         return CheckResult(name, commit, CheckStatus.FAIL, f"unexpected: {e}",

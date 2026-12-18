@@ -92,7 +92,22 @@ class TestTheSandboxCanRunTheProjectsTests:
         import wisp.sandbox as sandbox
 
         monkeypatch.setenv("WISP_SANDBOX_IMAGE", "   ")
+        monkeypatch.setattr(sandbox, "_docker_image_present", lambda _image: False)
         assert sandbox.sandbox_image() == sandbox._DEFAULT_SANDBOX_IMAGE
+
+    def test_the_built_sandbox_image_is_preferred_when_present(self, monkeypatch):
+        import wisp.sandbox as sandbox
+
+        monkeypatch.delenv("WISP_SANDBOX_IMAGE", raising=False)
+        monkeypatch.setattr(sandbox, "_docker_image_present", lambda image: image == sandbox._PREFERRED_SANDBOX_IMAGE)
+        assert sandbox.sandbox_image() == sandbox._PREFERRED_SANDBOX_IMAGE
+
+    def test_an_explicit_override_beats_the_preferred_image(self, monkeypatch):
+        import wisp.sandbox as sandbox
+
+        monkeypatch.setenv("WISP_SANDBOX_IMAGE", "my/image:tag")
+        monkeypatch.setattr(sandbox, "_docker_image_present", lambda _image: True)
+        assert sandbox.sandbox_image() == "my/image:tag"
 
     def test_the_sandbox_uses_it(self, tmp_path):
         from wisp.sandbox import DockerSandbox, sandbox_image

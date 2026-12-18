@@ -63,11 +63,94 @@ def test_no_git_dir_means_no_overlay(tmp_path):
     assert mounts == [f"{ws}:/workspace"]
 
 
-def test_a_git_file_worktree_is_left_alone(tmp_path):
-    """`.git` as a file points at a gitdir outside the mount; the container cannot reach it."""
-    ws = os.path.realpath(_repo(tmp_path, git_is_file=True))
-    mounts = _mounts(docker_run_args("c", ws, "ubuntu:22.04", "2g", "2"))
-    assert not any(m.endswith(":ro") for m in mounts)
+def _worktree(tmp_path, *, config: str = "[core]\n", config_worktree: bool = True):
+    """A workspace whose `.git` is a file pointing at a outside gitdir with a `commondir`."""
+    common = tmp_path / "main" / ".git"
+    gitdir = common / "worktrees" / "wt"
+    (gitdir / "hooks").mkdir(parents=True)
+    if config_worktree:
+        (gitdir / "config.worktree").write_text("[core]\n")
+    (common / "hooks").mkdir()
+    (common / "config").write_text(config)
+    (gitdir / "commondir").write_text("../..\n")
+    ws = tmp_path / "wt"
+    ws.mkdir()
+    (ws / ".git").write_text(f"gitdir: {gitdir}\n")
+    (gitdir / "gitdir").write_text(f"{ws}/.git\n")
+    return ws, common, gitdir
+
+
+def test_a_git_file_worktree_gitdir_is_mounted_at_its_own_path(tmp_path):
+    """A worktree's `.git` file names a gitdir outside the workspace mount; git inside the
+    container can only work when that gitdir and its common dir are reachable at the same paths."""
+    ws, common, gitdir = _worktree(tmp_path)
+    mounts = _mounts(docker_run_args("c", str(ws), "img", "2g", "2"))
+    assert f"{ws}/.git:/workspace/.git:ro" in mounts
+    assert f"{common}:{common}" in mounts
+    assert f"{common}/hooks:{common}/hooks:ro" in mounts
+    assert f"{common}/config:{common}/config:ro" in mounts
+    assert f"{gitdir}/config.worktree:{gitdir}/config.worktree:ro" in mounts
+    assert f"{gitdir}/hooks:{gitdir}/hooks:ro" in mounts
+
+
+def test_worktree_gitdir_cannot_be_redirected_or_replaced(tmp_path):
+    """The worktree's gitdir is mounted read-write so commits work, but the files and parent
+    dir that tell host git *where* the gitdir/common dir live stay read-only.
+
+    Without this, sandboxed bash rewrites `commondir` (or renames the gitdir and recreates it)
+    to point host git at a fake config inside the workspace, whose `core.hooksPath` runs on
+    the next host `git_commit`/`git_push`.
+    """
+    ws, common, gitdir = _worktree(tmp_path)
+    mounts = _mounts(docker_run_args("c", str(ws), "img", "2g", "2"))
+    assert f"{gitdir}/commondir:{gitdir}/commondir:ro" in mounts
+    assert f"{gitdir}/gitdir:{gitdir}/gitdir:ro" in mounts
+    parent = f"{common}/worktrees"
+    assert f"{parent}:{parent}:ro" in mounts
+    assert mounts.index(f"{parent}:{parent}:ro") < mounts.index(f"{gitdir}:{gitdir}"), (
+        "the read-only ancestor overlay must come before the read-write gitdir mount")
+    assert mounts.index(f"{common}:{common}") < mounts.index(f"{parent}:{parent}:ro")
+
+
+def test_worktree_config_extension_without_file_fails_closed(tmp_path):
+    """`extensions.worktreeConfig` makes host git read `<gitdir>/config.worktree` (including
+    `core.hooksPath`). If the file does not exist, the sandbox could create it inside its
+    writable gitdir, so no git mount is granted at all."""
+    ws, common, gitdir = _worktree(
+        tmp_path, config="[core]\n\textensions = no\n[extensions]\n\tworktreeConfig = true\n",
+        config_worktree=False)
+    mounts = _mounts(docker_run_args("c", str(ws), "img", "2g", "2"))
+    assert mounts == [f"{ws}:/workspace"]
+    assert not any(str(gitdir) in m for m in mounts)
+
+
+def test_worktree_config_extension_with_existing_file_stays_overlaid(tmp_path):
+    ws, common, gitdir = _worktree(
+        tmp_path, config="[extensions]\n\tworktreeConfig = true\n")
+    mounts = _mounts(docker_run_args("c", str(ws), "img", "2g", "2"))
+    assert f"{gitdir}/config.worktree:{gitdir}/config.worktree:ro" in mounts
+
+
+def test_normal_repo_worktree_config_extension_without_file_mounts_git_read_only(tmp_path):
+    ws = _repo(tmp_path)
+    (ws / ".git" / "config").write_text("[extensions]\n\tworktreeConfig = true\n")
+    mounts = _mounts(docker_run_args("c", str(ws), "img", "2g", "2"))
+    assert f"{ws}/.git:/workspace/.git:ro" in mounts
+    assert not any("/workspace/.git/" in m for m in mounts)
+
+
+def test_normal_repo_worktree_config_extension_with_file_overlays_it(tmp_path):
+    ws = _repo(tmp_path)
+    (ws / ".git" / "config").write_text("[extensions]\n\tworktreeConfig = true\n")
+    (ws / ".git" / "config.worktree").write_text("[core]\n")
+    mounts = _mounts(docker_run_args("c", str(ws), "img", "2g", "2"))
+    assert f"{ws}/.git/config.worktree:/workspace/.git/config.worktree:ro" in mounts
+
+
+def test_a_missing_worktree_gitdir_gets_no_extra_mounts(tmp_path):
+    ws = _repo(tmp_path, git_is_file=True)
+    mounts = _mounts(docker_run_args("c", str(ws), "img", "2g", "2"))
+    assert mounts == [f"{ws}:/workspace"]
 
 
 def test_the_sandbox_starts_the_container_with_those_arguments(tmp_path, monkeypatch):

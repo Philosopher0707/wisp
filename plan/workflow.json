@@ -1,32 +1,32 @@
 {
-  "about": "The work plan for wisp-auditfix as a dependency graph. Each session: check the checkout is at the head of the work (git branch --show-current; git worktree list), run `python3 scripts/workflow.py next`, take the first ready node, do its steps, then run `workflow.py check <id>` and mark it done only if every check exits 0. Rule 9 (deterministic at every step): each node carries a `checks` list of runnable commands, and `done` refuses without a green check. Stop only at a node whose gate is not approved, and ask the owner once. Owner decisions are recorded under gates.",
-  "goal": "Fix every production-reachability gap found by the 2026-12-14 Capability & Reality Audit of Wisp (owner words: 'start the workflow nodes and start executing and fix all the gaps'). Base: deb9dd8 (global-main, the copy `wisp` runs). Branch fix/capability-audit-gaps in worktree ~/dev/wisp-auditfix. wisp-global stays untouched; no push/merge without owner gate.",
+  "about": "Work plan for Wisp production autonomy (sandbox parity + confinement): each node has runnable `checks`; `workflow.py check <id>` must exit 0 before `workflow.py done <id>`. Owner gates: plan and commit approved by the operator's 'do whatever you need to do… get all the requirement and start the workflow'; merge/push, paid-model, download and delete remain unapproved. Merge/push land in origin/main and ~/dev/wisp-global (the copy `wisp` runs) only on the owner's word.",
+  "goal": "Make Wisp a production-grade autonomous agent whose Docker sandbox can do what the host can — run the workspace toolchain/tests, use git in a linked worktree, reach the network only when granted — while staying confined (no host git hook execution, no metadata redirect, no workspace escape, credentials stripped). Branch feat/autonomous-production in worktree ~/dev/wisp-production off 17bc7dd. wisp-global stays untouched until the merge gate.",
   "common_checks": [
-    "the project's tests pass (record the command and its result)",
-    "new behaviour has a test that fails without it",
-    "CONTEXT.md and AGENTS_LEARNING.md updated; plan/WORKFLOW.md regenerated (workflow.py graph)",
-    "never print keys or .env contents"
+    "the changed area's tests pass (command and result recorded in the node log / requirements doc)",
+    "new behaviour has a test that fails without it (red-then-green)",
+    "requirements/session notes updated; plan/WORKFLOW.md regenerated from this graph",
+    "never print keys or .env contents; do not commit .env, .agent/ or .wisp/"
   ],
   "gates": {
     "plan": {
       "approved": true,
-      "note": "Writing or revising this plan needs no approval; the owner reviews it."
+      "note": "Owner asked to write requirements and start the workflow (2026-12-17/18)."
     },
     "commit": {
       "approved": true,
-      "note": "Approved by owner 2026-12-14 ('start executing and fix all the gaps'): commit per node on fix/capability-audit-gaps after checks pass. No push, no merge — those stay separate gates."
+      "note": "Owner's mission instruction ('do whatever you need to do… get all the requirement and start the workflow') authorizes local commits on feat/autonomous-production once node checks pass; no push, no merge."
     },
     "merge": {
       "approved": false,
-      "note": "Owner decides: merging into the default branch."
+      "note": "Owner decides: merge into origin/main / update ~/dev/wisp-global (what the `wisp` command runs) and push."
     },
     "paid-model": {
       "approved": false,
-      "note": "Owner decides: anything that spends money (paid APIs, cloud runs)."
+      "note": "Owner decides: anything that spends money (paid APIs, live paid-model runs)."
     },
     "download": {
       "approved": false,
-      "note": "Owner decides: large downloads or installs."
+      "note": "Owner decides: large downloads or installs (the toolchain image build was already done locally)."
     },
     "delete": {
       "approved": false,
@@ -35,377 +35,125 @@
   },
   "nodes": [
     {
-      "id": "kb-bootstrap",
-      "title": "Knowledge base NOW: audit report + CONTEXT session record + AGENTS_LEARNING entries from this session's findings (payment, not deferred)",
+      "id": "p0-requirements",
+      "title": "Write the production-autonomy requirements (R1–R8), session record, CONTEXT/AGENTS_LEARNING entries and this workflow graph",
       "deps": [],
       "gate": "plan",
       "steps": [
-        "write research/wisp-capability-reality-audit-2026-12-14.md (the audit verdicts, top-5 risks, verification plan) into the worktree",
-        "append a session record to CONTEXT.md's successor file (never edit the pinned CONTEXT.md lines; new file knowledge/session-2026-12-14-capability-audit.md) with branch/base/divergence facts",
-        "append dated lessons to AGENTS_LEARNING.md for each hurdle hit today (pty exhaustion masking, dead-config, dead-code tests, HOME leak) with check:[owed:<test>]",
-        "regenerate plan/WORKFLOW.md (workflow.py graph) and commit"
+        "write research/wisp-production-autonomy-requirements-2026-12-18.md",
+        "write knowledge/session-2026-12-18-sandbox-parity.md",
+        "append F12 section to CONTEXT.md and F12 entry to AGENTS_LEARNING.md",
+        "regenerate plan/WORKFLOW.md from scripts/workflow.py graph"
       ],
-      "done_when": "report + session record + learning entries exist in tree; workflow.py check kb-bootstrap exits 0",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14 check passed (3/3)",
-        "2026-12-14 done"
-      ],
+      "done_when": "requirements doc, session record and learning entry exist in tree; workflow.py check p0-requirements exits 0",
+      "status": "todo",
       "checks": [
-        "test -f research/wisp-capability-reality-audit-2026-12-14.md",
-        "test -f knowledge/session-2026-12-14-capability-audit.md",
-        "grep -q 2026-12-14 AGENTS_LEARNING.md"
+        "test -f research/wisp-production-autonomy-requirements-2026-12-18.md",
+        "grep -q \"R1\" research/wisp-production-autonomy-requirements-2026-12-18.md && grep -q \"Sandbox parity\\|Sandbox toolchain parity\" research/wisp-production-autonomy-requirements-2026-12-18.md",
+        "test -f knowledge/session-2026-12-18-sandbox-parity.md",
+        "grep -q \"F12\" AGENTS_LEARNING.md && grep -q \"F12 sandbox parity\" CONTEXT.md"
       ]
     },
     {
-      "id": "f0-cherry-picks",
-      "title": "Salvage two clean patches from feat/wisp-tui: NO_APPROVER gate stamp (6c0e302) + MCP test HOME isolation (0f54caf)",
-      "deps": [
-        "kb-bootstrap"
-      ],
+      "id": "p1-sandbox-toolchain",
+      "title": "Sandbox toolchain parity: wisp-sandbox image preferred when built, doctor requires git + workspace toolchain",
+      "deps": ["p0-requirements"],
       "gate": "commit",
       "steps": [
-        "git cherry-pick 6c0e302 (apply --check already rc=0 against deb9dd8); run tests/test_approval_loop.py::test_gate_no_approver_means_no_not_policy_denied — red-first vs HEAD~1 via mutation_probe if needed",
-        "git cherry-pick 0f54caf; run the five test_mcp discovery tests with the real ~/.config/wisp/mcp.json present — must pass",
-        "commit each separately with the original messages"
+        "build wisp-sandbox:latest from docker/wisp-sandbox.Dockerfile (Python deps + git/node/npm/curl/rg/gcc)",
+        "sandbox_image() prefers wisp-sandbox:latest when present; WISP_SANDBOX_IMAGE wins; python:3.12-slim fail-safe",
+        "check_sandbox_image_deep probes git and the workspace's primary toolchain executable, names missing tools and build remedy",
+        "tests: tests/test_sandbox.py, tests/test_preflight_doctor.py"
       ],
-      "done_when": "both patches applied, named tests green, two commits on branch",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14 check passed (2/2)",
-        "2026-12-14 done"
-      ],
+      "done_when": "built image runs pytest/git/node/npm/curl/rg/gcc; doctor deep check fails naming missing tools; sandbox tests green",
+      "status": "todo",
       "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_approval_loop.py -q -k no_approver -p no:cacheprovider",
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_mcp.py -q -k Discover -p no:cacheprovider"
+        "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_sandbox.py tests/test_sandbox_network.py tests/test_preflight_doctor.py -q -p no:cacheprovider",
+        "docker image inspect wisp-sandbox:latest >/dev/null",
+        "docker run --rm --network none --entrypoint sh wisp-sandbox:latest -c 'python3 -m pytest --version && git --version && node --version && npm --version && curl --version >/dev/null && rg --version >/dev/null && gcc --version >/dev/null' >/dev/null"
       ]
     },
     {
-      "id": "f1-sandbox-failover",
-      "title": "F1 (Risk 1): sandbox router fails over when PTY tier reports unavailable, instead of returning a dead error tuple",
-      "deps": [
-        "f0-cherry-picks"
-      ],
+      "id": "p2-worktree-git-parity",
+      "title": "Linked worktree git works in the sandbox; commondir/gitdir/ancestor/config.worktree escape closed; live parity script",
+      "deps": ["p1-sandbox-toolchain"],
       "gate": "commit",
       "steps": [
-        "red-first test: tier that returns (-1,'','pty unavailable: ...') must trigger failover to next tier (Noop) and the command must execute",
-        "fix in wisp/sandbox/router.py: treat tier-unavailable error tuples (pty unavailable / docker unavailable shapes) as failover triggers; keep genuine command failures (exit!=0) non-failover",
-        "run tests/test_tools.py TestToolRunBash + sandbox tests; ruff clean; commit"
+        "mount .git file target, common dir, read-only ancestor dirs, RW gitdir and read-only hooks/config/config.worktree/commondir/gitdir",
+        "fail closed when extensions.worktreeConfig is on and config.worktree is absent (worktree: no git mounts; normal repo: .git read-only)",
+        "add live verification script scripts/verify_sandbox_parity.py (DockerSandbox, real linked worktree, --network none)",
+        "tests: tests/test_sandbox_git_metadata_readonly.py and tests/test_sandbox.py"
       ],
-      "done_when": "red-first test green, real pty-exhaustion signature no longer dead-ends bash",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14: TierUnavailable typed signal (wisp/sandbox/__init__.py); PtySandbox raises on openpty failure, DockerSandbox._ensure_container raises on start failure/timeout; SandboxRouter fails over on TierUnavailable+exceptions, preserves last unavailable reason when all tiers unavailable, never re-runs genuine exit!=0. Red-first: tests/test_sandbox_failover_pty_unavailable.py (HEAD router: real-pty witness RED; restored: 5 passed). mutation_probe SURVIVED (combined red signature) — manual HEAD-swap red proven for the real-pty witness. Checks: TestToolRunBash 9 passed; bash_sandbox+fallback_contract 9 passed; ruff clean. Env-blocked direct-pty tests (test_pty_sandbox_exit_status, test_agent_sees_test_results pty capture, test_bash_pipeline_status real-pty, harness pty_tier_runs_isolated) fail identically on HEAD in this sandbox (pty table exhausted: openpty raises) — baseline-recorded, not regressions.",
-        "2026-12-14 check passed (2/2)",
-        "2026-12-14 done"
-      ],
+      "done_when": "real container runs git status/log/commit in a worktree, refuses commondir/gitdir/hooks/config writes and gitdir rename, blocks egress; tests green",
+      "status": "todo",
       "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_tools.py -q -k TestToolRunBash -p no:cacheprovider",
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_bash_sandbox.py tests/test_sandbox_fallback_contract.py -q -p no:cacheprovider"
+        "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_sandbox_git_metadata_readonly.py tests/test_sandbox.py -q -p no:cacheprovider",
+        "$HOME/.venvs/wisp/bin/python scripts/verify_sandbox_parity.py"
       ]
     },
     {
-      "id": "f2-secret-at-rest",
-      "title": "F2 (Risk 2): secrets scrubbed at the persistence boundary (session blob + journal), not only model-facing",
-      "deps": [
-        "f0-cherry-picks"
-      ],
+      "id": "p3-criteria-routing",
+      "title": "REPL loop gate assess() reads the same criteria flags as converge_on_objective and accepts declared criteria",
+      "deps": ["p0-requirements"],
       "gate": "commit",
       "steps": [
-        "red-first test: turn containing a fake sk- secret persists to sqlite; assert literal absent from sessions.messages and session_events.payload (scratch HOME/db)",
-        "scrub at UnifiedStore.save_session + SessionRepository.append_event(s) using the existing gates secrets scrub (one authority); keep audit/trace behaviour unchanged",
-        "run security/audit/gate-seam tests; commit"
+        "pass strict/use_declaration flags from autonomous helpers into explain_acceptance",
+        "accept reason == 'declared' as verifiable",
+        "red-then-green test in tests/test_repl_converge.py"
       ],
-      "done_when": "secret-at-rest test green; existing security tests still green",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14: scrub_record() added to core/tool_result_guard (same _scrub_value/gates authority, never-raises, withholds whole on error); UnifiedStore.save_session scrubs messages+compaction_history; SessionRepository.append_event/append_events scrub payloads. Red-first: tests/test_secret_at_rest.py — HEAD stores: 4 failed (secret verbatim in blob+journal); fixed: 5 passed incl. clean round-trip unchanged + replay-after-scrub. Digest note: secret-bearing turns will ReplayDiverge on journal replay and fail closed to blob — correct. Checks: tests/security + gate_seam 741 passed; unified_store/session_reconstruction/compaction/replay_verification/journal_recovery 82 passed; ruff clean.",
-        "2026-12-14 check passed (1/1)",
-        "2026-12-14 done"
-      ],
+      "done_when": "declared-criteria objective is verifiable with the flag on and the gate routes it to the loop; test_repl_converge green",
+      "status": "todo",
       "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/security/ tests/gates/test_gate_seam.py -q -p no:cacheprovider"
+        "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_repl_converge.py -q -p no:cacheprovider"
       ]
     },
     {
-      "id": "f3-crash-resume",
-      "title": "F3 (Risk 3): crash-resume never sends a dangling tool_call — synthesized resolution on recovery + journal-first reachability",
-      "deps": [
-        "f0-cherry-picks"
-      ],
+      "id": "p4-flags-pins",
+      "title": "Fix stale CURRENT_FLAGS.md read-site pins and regenerate the derived page",
+      "deps": ["p0-requirements"],
       "gate": "commit",
       "steps": [
-        "red-first test (extend killpoints pattern): journal with TOOL_CALL and no TOOL_RESULT, contiguous seq; resume must surface unresolved action and repair transcript before next provider call",
-        "wire Session.unresolved_actions() into _recover_unfinished_turn: synthesize honest placeholder results for unresolved calls (marked synthesized) so transcript is provider-valid; make reconstruct() the production read with blob fallback at the runtime load site",
-        "run resume/recovery/killpoint tests; commit"
+        "update verification_loop pins in scripts/derive_current_flags.py from stateless.py:546,1468 to 556,1492",
+        "regenerate CURRENT_FLAGS.md with the generator",
+        "run tests/reliability/test_current_flags_pins.py"
       ],
-      "done_when": "kill-mid-tool resume drill green in test; reconstruct() has a production caller",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14: Session.dangling_tool_call_ids/repair_dangling_tool_calls (placeholder = live serializer wording); TOOL_CALL now carries tool_call_id (writer+apply+unresolved record) so recovery joins action->call without guessing; _recover_unfinished_turn: surfaces each unresolved action by name, repairs transcript, journals synthesized TOOL_RESULTs + DONE (recovery runs once), saves repaired blob; blob-fallback path repaired transcript-only via _repair_blob_dangling; get_or_create_session now journal-first via reconstruct() with blob fallback (production caller for M2 reader; ReplayDivergence -> blob). Red-first: tests/test_crash_resume_dangling_toolcall.py — HEAD: 2 failed (dangling c1/c9 reached provider), 1 passed; fixed: 3 passed. Checks: resume/reconstruction/killpoints 29 passed; unified_store/escalation/durability/security/gates 1718 passed; ruff clean.",
-        "2026-12-14 check passed (1/1)",
-        "2026-12-14 done"
-      ],
+      "done_when": "CURRENT_FLAGS.md matches the generator and the committed tree (git diff clean) and the pin tests pass",
+      "status": "todo",
       "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_resume_recovery_and_billing_errors.py tests/test_session_reconstruction.py tests/reliability/test_killpoints.py -q -p no:cacheprovider"
+        "$HOME/.venvs/wisp/bin/python scripts/derive_current_flags.py && git diff --exit-code CURRENT_FLAGS.md",
+        "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/reliability/test_current_flags_pins.py -q -p no:cacheprovider"
       ]
     },
     {
-      "id": "f4-mcp-timeout",
-      "title": "F4 (Risk 4): MCP stdio request bounded by timeout_seconds (no infinite readline hang)",
-      "deps": [
-        "f0-cherry-picks"
-      ],
+      "id": "p5-unattended-resume",
+      "title": "Autonomous convergence, declared criteria, keep-or-revert, journal resume and unattended approval stay wired and tested",
+      "deps": ["p2-worktree-git-parity", "p3-criteria-routing"],
       "gate": "commit",
       "steps": [
-        "red-first test: fake stdio server that never replies to tools/call; call must raise within bound, not hang",
-        "bound _send_stdio_request read with select/poll deadline = config.timeout_seconds; on timeout kill+mark server disconnected so later calls fail fast",
-        "run tests/test_mcp*.py; commit"
+        "run scripted REPL convergence, revert, unattended approval and convergence-controller suites",
+        "run criteria-derivation authority, structured criteria, objective flag composition and wiring suites"
       ],
-      "done_when": "hang test green (bounded), mcp suite green",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14: _readline_bounded (select+deadline, O_NONBLOCK restored, partial discarded) + _send_stdio_request(server, proc, req, timeout_seconds) disconnects on timeout (process killed, server.process=None, honest RuntimeError); _send_request passes config.timeout_seconds like HTTP. Red-first: tests/test_mcp_stdio_timeout.py real subprocess servers — HEAD: silent-server test hangs past 20s (bounded subprocess guard, red without the fix); fixed: 2 passed in 2.3s (2s configured bound). Checks: test_mcp* 72 passed; reach/async-safety/pool/read-only/trust suites green after fileno guard for test doubles (8 passed); ruff clean.",
-        "2026-12-14 check passed (1/1)",
-        "2026-12-14 done"
-      ],
+      "done_when": "all listed autonomous-loop/resume/approval suites pass without live paid models",
+      "status": "todo",
       "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_mcp.py tests/test_mcp_security.py tests/test_mcp_trust_gate.py -q -p no:cacheprovider"
+        "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_repl_converge.py tests/test_converge_revert.py tests/test_unattended_auto_approve.py tests/reliability/test_next_convergence_controller.py tests/reliability/test_next_autonomous_wiring.py tests/reliability/test_criteria_derivation_authority.py tests/reliability/test_structured_criteria.py tests/reliability/test_objective_flag_composition.py -q -p no:cacheprovider"
       ]
     },
     {
-      "id": "f5-isolation-signal",
-      "title": "F5 (Risk 5a): subagent worktree-isolation degradation is user-visible, not INFO-only",
-      "deps": [
-        "f0-cherry-picks"
-      ],
+      "id": "p6-live-proof",
+      "title": "Combined live proof + regression gate for the changed surface (docker parity script, sandbox/doctor/converge/pins suites)",
+      "deps": ["p4-flags-pins", "p5-unattended-resume"],
       "gate": "commit",
       "steps": [
-        "red-first test: non-git workspace + mutating contract → result/output carries an explicit isolation-degraded notice (and/or approval-surface flag)",
-        "surface the degrade on SubagentResult (discoverable field + output note) in _resolve_worktree fallback paths",
-        "run multi_agent tests; commit"
+        "run scripts/verify_sandbox_parity.py against the built image",
+        "run the combined changed-surface pytest set",
+        "record results in the requirements doc and node log"
       ],
-      "done_when": "degrade visible in result; existing subagent tests green",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14: _resolve_worktree now returns (path, degraded_reason); reason non-empty only when isolation was requested-but-unavailable (non-git permanent memo, transient git failure); role-gated/default unisolated returns ''. run() tail stamps result.isolation_degraded/isolation_note + appends [ISOLATION DEGRADED] note to output. SubagentResult gains both fields. Existing _resolve_worktree test doubles updated to tuple contract (orchestrator/spend/stream_silence/dag_cancel) with strengthened asserts (reason present/absent). Red-first: tests/test_subagent_isolation_degraded.py — HEAD: ImportError (feature absent); fixed: 4 passed. Checks: orchestrator+spend+fanout+stream_silence+dag 164 passed; ruff clean.",
-        "2026-12-14 check passed (1/1)",
-        "2026-12-14 done"
-      ],
+      "done_when": "live parity script PASS and combined changed-surface tests green on the committed tree",
+      "status": "todo",
       "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/ -q -k subagent -p no:cacheprovider --ignore=tests/net -x --co -q >/dev/null && ~/.venvs/wisp/bin/python -m pytest tests/test_fanout_resilience.py -q -p no:cacheprovider"
-      ]
-    },
-    {
-      "id": "f6-config-truth",
-      "title": "F6 (Risk 5b): dead compaction config wired to the live trigger; tool_profile live=full explained in doctor/config surface",
-      "deps": [
-        "f0-cherry-picks"
-      ],
-      "gate": "commit",
-      "steps": [
-        "wire auto_compact/compact_threshold_tokens into AgentRuntime.maybe_compact trigger (message+token bound), default behaviour unchanged (50 msgs)",
-        "doctor/config: surface effective tool_profile source (env file WISP_TOOL_PROFILE=full in ~/.config/wisp/.env) so code-default vs live-config divergence is visible; red-first tests for both",
-        "run config/doctor/compaction tests; commit"
-      ],
-      "done_when": "WISP_AUTO_COMPACT=false actually disables; doctor names the profile source",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14: AgentRuntime._compaction_due wires auto_compact (False disables both triggers), compact_threshold_tokens (% of max_context_tokens window, same TokenCounter estimate as spend path) and compact_keep_recent (bounds auto keep, forced /compact keeps newer-half rule); defaults behaviour-identical (75%, keep from 50-msg threshold). config.setting_source() names environment/env-file/config/default (values never returned); doctor tool_profile check shows profile_source + '(from X)' in message — live full explained: WISP_TOOL_PROFILE=full in ~/.config/wisp/.env:13. Red-first: tests/test_config_truth.py — HEAD: 7 failed/2 passed; fixed: 9 passed. Checks: compaction+doctor suites 62 passed; compact/doctor keyword sweep 134 passed, 3 skipped; test_config 27 passed; ruff clean.",
-        "2026-12-14 check passed (1/1)",
-        "2026-12-14 done"
-      ],
-      "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_compaction_record.py tests/test_compaction_works.py -q -p no:cacheprovider"
-      ]
-    },
-    {
-      "id": "f7-binary-crlf-atomic",
-      "title": "F7: binary read refusal, CRLF preservation on edit, atomic write (temp+rename) for text tools",
-      "deps": [
-        "f1-sandbox-failover"
-      ],
-      "gate": "commit",
-      "steps": [
-        "red-first tests: binary file read_file refuses (or marks) instead of errors=replace; CRLF edit preserves CRLF; crash-simulated write leaves old or new file, never truncated",
-        "implement in tools/_utils.py + tools/filesystem.py + wisp/diff.py write-back; keep checkpoint hooks",
-        "run tools/diff tests; commit"
-      ],
-      "done_when": "three round-trip tests green; no behaviour change for plain LF text",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14 start",
-        "2026-12-14: _safe_read_text strict-decodes + refuses NUL-bearing/binary (errors=replace corruption path closed); _safe_write_bytes atomic via same-dir sibling temp + fsync + mode-preserve + os.replace (temp cleaned on failure); write_file/edit_file/edit_file_multi refuse binary targets pre-mutation; diff.apply_edit_with_diff strict-decodes, refuses binary, writes via _safe_write_bytes. CRLF: already detect/restore in diff.py — verified by test, unchanged. Red-first: tests/test_text_tools_binary_crlf_atomic.py HEAD 4 failed (binary accepted x3, mid-write truncation to 'repl') / fixed 8 passed. Checks: test_tools+test_write_verify 87 passed; toctou/diff/checkpoint 141 passed; keyword sweep 96 passed; ruff clean. Lesson appended to AGENTS_LEARNING.md.",
-        "2026-12-14 check passed (1/1)",
-        "2026-12-14 done"
-      ],
-      "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests/test_tools.py tests/test_write_verify.py -q -p no:cacheprovider"
-      ]
-    },
-    {
-      "id": "f8-full-gate",
-      "title": "F8: full non-live suite vs baseline failure set; register regenerations; batch report to owner (no merge/push without gates)",
-      "deps": [
-        "f2-secret-at-rest",
-        "f3-crash-resume",
-        "f4-mcp-timeout",
-        "f5-isolation-signal",
-        "f6-config-truth",
-        "f7-binary-crlf-atomic"
-      ],
-      "gate": "commit",
-      "steps": [
-        "run full suite (minus known env blockers: tests/net, tests/jobs, tests/baseline, pty-cancel, toolchain-e2e) in background; diff failures vs 99-failure baseline set from audit run",
-        "regenerate derived registers if touched (scripts/derive_*.py --write then --check)",
-        "update CONTEXT session record + AGENTS_LEARNING with outcomes; write batch summary for owner"
-      ],
-      "done_when": "failure set strictly smaller than baseline; summary delivered; merge/push remain gated",
-      "status": "done",
-      "log": [
-        "2026-12-14 start",
-        "2026-12-14: full non-live suite (same ignores as audit baseline): 65 failures at the ~80% stop point vs 99 baseline; test-id diff: 46 baseline failures fixed, 12 new = 6 register pins (line drift + TierUnavailable row; regenerated post-commit), 3 forensics NO_APPROVER expectation updates (F0 correctly changes the stamp; mechanics unchanged), 1 durable tool_calls record (+tool_call_id), 2 pty-direct tests now allocation-probe skips. All 12 dispositioned in AGENTS_LEARNING F8 entry; remaining 65 are pre-existing env/pty clusters, not branch-introduced. Derived registers regenerated via --write (flags/authorities/findings/open-items/register) and committed separately after this node log so tracked-tree pins hold.",
-        "2026-12-14 check passed (1/1)",
-        "2026-12-14 done",
-        "2026-12-14 ship-batch: research/ship-batch-prompt-2026-12-14.md written (self-contained verify+freeze prompt for owner; 13 commits listed, exact commands, wrong-interpreter refusal check, freeze commit scoped to session record + AGENTS_LEARNING). Branch state at write time: clean tree, 13 commits over deb9dd8, workflow next = nothing ready, merge/push gates still closed."
-      ],
-      "checks": [
-        "cd /Users/philosopher/dev/wisp-auditfix && ~/.venvs/wisp/bin/python -m pytest tests --ignore=tests/net --ignore=tests/jobs --ignore=tests/baseline --ignore=tests/test_turn_cancel_pty.py --ignore=tests/test_toolchain_e2e.py --co -q -p no:cacheprovider >/dev/null && echo COLLECT-OK"
-      ]
-    },
-    {
-      "id": "f9-skill-tool-name-length",
-      "title": "Provider tool-name length guard: cap auto-skill slugs at 57 chars and refuse to advertise any tool name over 64 chars",
-      "deps": [
-        "f8-full-gate"
-      ],
-      "status": "done",
-      "gate": "none",
-      "done_when": "capture_resolved_skill and render_skill cap slugs at 57; SkillExtension.tools() and _provider_tools() refuse names over 64 chars; live HOME tool list all <=64; regression tests red-on-base; AGENTS_LEARNING entry; merged to wisp-global",
-      "steps": [
-        {
-          "id": "fix",
-          "text": "slugify cap + advertisement guard + central _provider_tools filter, with tests",
-          "status": "done"
-        },
-        {
-          "id": "verify",
-          "text": "red-on-base proof, affected suites green, live tool list measured",
-          "status": "done"
-        },
-        {
-          "id": "ship",
-          "text": "learning entry, commit, fast-forward merge to wisp-global",
-          "status": "done"
-        }
-      ],
-      "log": [
-        "2026-12-15 start",
-        "2026-12-15 check passed (1/1)",
-        "2026-12-15 done"
-      ],
-      "checks": [
-        "~/.venvs/wisp/bin/python -m pytest tests/test_skill_tool_name_length.py -q"
-      ]
-    },
-    {
-      "id": "f10-anydir-network",
-      "title": "Any-dir launch + sandbox network: git-root workspace resolution and WISP_SANDBOX_NETWORK across all tiers (loopback fail-closed)",
-      "deps": [
-        "f9-skill-tool-name-length"
-      ],
-      "status": "done",
-      "gate": "none",
-      "done_when": "resolve_workspace promotes subdir launches to git root (explicit workspace never promoted); sandbox_network_allowance gates every tier (default loopback-only seatbelt on PTY, --network none on Docker; bridge opens egress); live matrix measured on this machine; regression tests red-on-base; AGENTS_LEARNING entry; merged to wisp-global",
-      "steps": [
-        {
-          "id": "fix",
-          "text": "resolve_workspace on implicit default only; sandbox_network_allowance + PTY seatbelt loopback profile + router Docker network pass-through, with tests",
-          "status": "pending"
-        },
-        {
-          "id": "verify",
-          "text": "live seatbelt matrix (loopback ok / external blocked / bridge 200), subdir launch resolves repo root, key suites green, ruff clean",
-          "status": "pending"
-        },
-        {
-          "id": "ship",
-          "text": "learning entry, commit, fast-forward merge to wisp-global, live re-check via ~/.local/bin/wisp",
-          "status": "pending"
-        }
-      ],
-      "log": [
-        "2026-12-15 start",
-        "2026-12-15 check passed (1/1)",
-        "2026-12-15 done"
-      ],
-      "checks": [
-        "~/.venvs/wisp/bin/python -m pytest tests/test_workspace_resolution.py tests/test_sandbox_network.py -q"
-      ]
-    },
-    {
-      "id": "f11-multilang-tests",
-      "title": "Multi-language test support: one toolchain authority (detection+commands) wired into environment suggest, run_tests, and sandbox tool PATH",
-      "deps": [
-        "f10-anydir-network"
-      ],
-      "status": "done",
-      "gate": "commit",
-      "done_when": "wisp/test_toolchains.py is the single authority: detect_toolchains(ws) + test_command(ws) per ecosystem (python, node, go, rust, java, ruby, php, dotnet, swift, make/cmake); environment.py suggests one command per detected ecosystem incl. go test/cargo test/mvn test/gradle test/bundle exec rspec/phpunit/dotnet test/swift test/make test/ctest; run_tests dispatches by changed-file extension/manifest (python keeps its import-graph path, others run their ecosystem command via subprocess and parse pass/fail counts); credential_free_env puts host toolchain dirs (login-shell PATH minus credential dirs) on the sandbox PATH after the project venv; tests red-on-base + green now; live: sandbox runs npm/go/cargo/make tests in fixtures, Being python suite still green; full gate green; ruff clean; AGENTS_LEARNING entry; merged ff to wisp-global and pushed",
-      "steps": [
-        {
-          "id": "authority",
-          "text": "tests red-first for wisp/test_toolchains.py (detect + command + parse), environment suggestions, run_tests dispatch, sandbox PATH",
-          "status": "done"
-        },
-        {
-          "id": "implement",
-          "text": "toolchain authority + environment wiring + run_tests dispatch + credential_free_env login-PATH dirs, ruff clean",
-          "status": "done"
-        },
-        {
-          "id": "verify",
-          "text": "affected suites + full gate; live sandbox matrix (Python Being, Node fixture npm test, Go go test, Rust cargo test, make test); key suites compared to baseline",
-          "status": "done"
-        },
-        {
-          "id": "ship",
-          "text": "learning entry, CONTEXT update, commit, ff merge to wisp-global, push origin global-main:main",
-          "status": "done"
-        }
-      ],
-      "log": [
-        "2026-12-15 check passed (3/3)",
-        "2026-12-15 authority + wiring implemented; red-on-base proven (collection error); live matrix green for python/node/go/rust/ruby/java/make/C; php/dotnet/swift/cmake detection+gate verified (binaries absent); jobs/test_tiers regression from toolchain PATH fixed in fixture; full suite running (machine loaded, slow) — affected suites 1005 passed",
-        "2026-12-15 check passed (3/3)",
-        "2026-12-16 check passed: affected suites green (1005), red-on-base proven, live sandbox matrix green for python/node/go/rust/ruby/java/make/C; full suite 11815 passed with 7 pre-existing + 8 order-dependent failures (recorded)",
-        "2026-12-16 done"
-      ],
-      "checks": [
-        {
-          "id": "affected",
-          "command": "~/.venvs/wisp/bin/python -m pytest tests/test_test_runner.py tests/test_environment.py tests/test_toolchain_*.py tests/gates/ -q",
-          "expect": "all pass"
-        },
-        {
-          "id": "ruff",
-          "command": "~/.venvs/wisp/bin/python -m ruff check wisp/test_toolchains.py wisp/test_runner.py wisp/environment.py wisp/tools/_utils_env.py",
-          "expect": "clean"
-        },
-        {
-          "id": "live",
-          "command": "sandbox runs fixture suites for python/node/go/rust/make (manual probe script in ship step)",
-          "expect": "each rc=0 with parsed counts"
-        }
+        "$HOME/.venvs/wisp/bin/python scripts/verify_sandbox_parity.py",
+        "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_sandbox.py tests/test_sandbox_git_metadata_readonly.py tests/test_sandbox_network.py tests/test_preflight_doctor.py tests/test_repl_converge.py tests/test_converge_revert.py tests/test_unattended_auto_approve.py tests/reliability/test_current_flags_pins.py tests/reliability/test_next_convergence_controller.py tests/reliability/test_next_autonomous_wiring.py tests/reliability/test_criteria_derivation_authority.py tests/reliability/test_structured_criteria.py tests/reliability/test_objective_flag_composition.py -q -p no:cacheprovider"
       ]
     }
   ]

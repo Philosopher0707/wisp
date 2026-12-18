@@ -1124,3 +1124,22 @@ Search: resolve_workspace, git rev-parse show-toplevel, WISP_SANDBOX_NETWORK, sa
 
 - **Full-suite result (2026-12-15, 24m21s).** 11815 passed, 17 failed. Of the 17: 7 pre-existing on base (reliability pins ×4, sandbox_loop ×1, judge_cli ×2 — verified failing on wisp-global HEAD too); 8 order-dependent (tool_profile ×5, capability_report ×2, sandbox_git_metadata ×1 — observed: pass isolated and in groups on BOTH branches, fail only in the full-suite run; inferred: pre-existing suite pollution (F111 pattern), since F11's only shared-surface change (`credential_free_env` PATH) has zero effect on them isolated — but a full-suite run on base was NOT done (24 min), so [owed: full suite on wisp-global @30f390b, compare the same 8]); 2 were F11's own doing (`test_sandbox` PATH-unchanged assertions — the F11 toolchain PATH is the intended new behaviour, so those two assertions now stub `host_toolchain_dirs` to `()` and still prove the no-venv/no-workspace no-op). No F11 regression remains open.
 - **Checked:** `tests/test_toolchain_authority.py` [checked: tests/test_toolchain_authority.py]
+
+## F12 (2026-12-18): worktree git mounts — the gitdir is executable surface too
+
+Search: commondir, gitdir, config.worktree, extensions.worktreeConfig, worktree parity, hooksPath.
+
+- **What happened.** Mounting a linked worktree's common `.git` RW so `git commit` works also exposed
+  `<gitdir>/commondir` and the gitdir directory to sandboxed root. A live probe rewrote
+  `commondir` to a workspace "common dir" whose `config` set `core.hooksPath` to a script inside
+  the workspace; the next host `git commit` ran that script (escape reproduced, then closed).
+  Separately, with `extensions.worktreeConfig=true` a nonexistent `config.worktree` can be created
+  by the sandbox and read by host git (`core.hooksPath` works from config.worktree).
+- **Rule now.** Protect not just hook/config files but every file that directs host git where to
+  read metadata (`commondir`, `gitdir`) and the parent directory entries of the gitdir (read-only
+  ancestor overlays, then RW gitdir). Overlay order matters: workspace → common RW → ancestors RO
+  → gitdir RW → file RO overlays. Any executable git metadata file that does not exist yet and is
+  honoured by config (`config.worktree` under `extensions.worktreeConfig`) fails closed.
+- **Evidence.** `tests/test_sandbox_git_metadata_readonly.py` (red-on-escape live probe before fix,
+  targeted tests 368 passed after), `scripts/verify_sandbox_parity.py` PASS 10/10.
+- **Checked:** `tests/test_sandbox_git_metadata_readonly.py` [checked: tests/test_sandbox_git_metadata_readonly.py]

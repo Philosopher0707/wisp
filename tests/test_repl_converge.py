@@ -322,6 +322,22 @@ class TestRoutingFromAnOrdinaryPrompt:
         a = AR.assess(prompt, str(project))
         assert not a.verifiable and a.why
 
+    def test_a_declared_criteria_block_is_verifiable_when_the_flag_is_on(self, project, monkeypatch):
+        """The REPL's `assess` must read the same two criteria flags as `converge_on_objective`.
+
+        Otherwise an objective whose only acceptance condition is the declared block is refused
+        by the loop gate with `-- criteria --` parsing enabled and measured by it after.
+        """
+        from wisp.core.convergence import DECLARATION_CLOSE, DECLARATION_OPEN
+
+        prompt = (
+            f"{DECLARATION_OPEN}\nsymbol_defined: totals.py::sum_to\n{DECLARATION_CLOSE}\n\n"
+            "Refactor totals.py so the sum helper is clean."
+        )
+        monkeypatch.setenv("WISP_CRITERIA_STRUCTURED_DECLARATION", "1")
+        assert project.joinpath("totals.py").exists()
+        assert AR.assess(prompt, str(project)).verifiable
+
     def test_the_gate_sends_a_verifiable_prompt_to_the_loop_and_a_question_to_the_model(self, make_runner, project):
         runner = make_runner({1: ("totals.py", FIXED)})
         assert C.handle_prompt(runner, OBJECTIVE) is True

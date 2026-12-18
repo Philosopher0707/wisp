@@ -2685,3 +2685,19 @@ blocked; bridge external 200. Tests:
 ## F11 multi-language tests (2026-12-15)
 
 `wisp/test_toolchains.py` — one authority: `detect_toolchains` (python/node/go/rust/java/ruby/php/dotnet/swift/make/cmake), `suggested_command`, `parse_generic_counts`. `environment.py` suggests one command per ecosystem; `test_runner.run_all_tests` dispatches non-Python ecosystems via `_run_ecosystem_command` (credential-free env, venv-first). `host_toolchain_dirs()` in `wisp/tools/_utils_env.py` puts brew/cargo/nvm/JDK dirs on the sandbox PATH after the project venv, before /usr/bin. Live matrix: Being python 37 in-sandbox; node/go/rust/ruby/java/make/C-via-make all green in the PTY sandbox; php/dotnet/swift/cmake detection+gate verified (binaries absent). Tests: `tests/test_toolchain_authority.py`.
+
+## F12 sandbox parity + worktree git confinement (2026-12-18)
+
+**Handoff:** `wisp-sandbox:latest` (from `docker/wisp-sandbox.Dockerfile`) is preferred by
+`sandbox_image()` when built (Python 3.12 + project deps + git/node/npm/curl/rg/gcc), with
+`python:3.12-slim` fail-safe and `WISP_SANDBOX_IMAGE` override; `check_sandbox_image_deep`
+requires git and the workspace's primary toolchain. Linked worktrees work in the sandbox: the
+`.git` file target is mounted with ancestor dirs and `commondir`/`gitdir` read-only plus
+hooks/config/config.worktree overlays; with `extensions.worktreeConfig` on and no
+`config.worktree` the mount fails closed (no writable git metadata). `autonomous_repl.assess()`
+reads the same criteria flags as `converge_on_objective` (declared criteria accepted).
+`CURRENT_FLAGS.md` pins fixed to `stateless.py:556,1492` and regenerated.
+Live proof: `scripts/verify_sandbox_parity.py` → PASS (10/10). Requirements:
+`research/wisp-production-autonomy-requirements-2026-12-18.md`. Session:
+`knowledge/session-2026-12-18-sandbox-parity.md`. Targeted tests 368 passed (31.7s).
+Full suite/pty/paid-model live run not rerun; merge/push to `wisp-global` gated.

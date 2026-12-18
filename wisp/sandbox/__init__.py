@@ -14,6 +14,7 @@ import os
 import shutil
 import signal
 import subprocess
+from functools import lru_cache
 from typing import Any, Mapping
 from uuid import uuid4
 
@@ -113,20 +114,112 @@ class SandboxProvider(abc.ABC):
 #: script; `core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `alias.x = !cmd`).
 #: Read-write inside the container, sandboxed bash could plant code that the next host
 #: git call runs. Kept in step with `wisp.pathsec.PROTECTED_PATH_FRAGMENTS`.
-_GIT_METADATA_READ_ONLY: tuple[str, ...] = ("hooks", "config")
+_GIT_METADATA_READ_ONLY: tuple[str, ...] = ("hooks", "config", "config.worktree")
+#: Static per-worktree gitdir files that tell host git where its common dir lives. If the
+#: sandbox can rewrite `commondir`, the next host git call reads an attacker-authored config
+#: (e.g. `core.hooksPath`) inside the workspace and executes it.
+_WORKTREE_GIT_STATIC: tuple[str, ...] = ("commondir", "gitdir")
+
+
+def _read_first_line(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.readline().strip()
+    except OSError:
+        return ""
+
+
+def _worktree_config_enabled(config_path: str) -> bool:
+    """True when git config at `config_path` turns on `extensions.worktreeConfig`.
+
+    With it on, host git reads `<gitdir>/config.worktree` — including `core.hooksPath` —
+    so a missing `config.worktree` must be protected fail-closed, not just overlaid when it
+    already exists. Read through `git config --file` so includes and casing match git.
+    """
+    git = shutil.which("git")
+    if not git or not os.path.isfile(config_path):
+        return False
+    try:
+        res = subprocess.run(
+            [git, "config", "--file", config_path, "--get", "--type=bool",
+             "extensions.worktreeConfig"],
+            capture_output=True, text=True, timeout=2,
+        )
+    except Exception:
+        return False
+    out = getattr(res, "stdout", "") or ""
+    return res.returncode == 0 and out.strip() == "true"
+
+
+def _worktree_git_mounts(workspace: str, dotgit: str) -> list[str]:
+    """Mounts that make a `.git` *file* (worktree, submodule) usable inside the container.
+
+    The file names a gitdir by host path and the gitdir's `commondir` names the shared
+    repository metadata (also by host path). Mounting both at the same absolute paths inside
+    the container lets git resolve them; `.git` itself is read-only so sandboxed bash cannot
+    repoint it at another host path, hooks/config stay read-only so host-run git never
+    executes code the sandbox wrote, and the gitdir's ancestor dirs plus `commondir`/`gitdir`
+    stay read-only so the sandbox cannot replace or redirect the worktree gitdir itself.
+    """
+    line = _read_first_line(dotgit)
+    if not line.startswith("gitdir:"):
+        return []
+    target = line.split(":", 1)[1].strip()
+    gitdir = os.path.realpath(target if os.path.isabs(target) else os.path.join(workspace, target))
+    if not os.path.isdir(gitdir):
+        return []
+    common = gitdir
+    raw = _read_first_line(os.path.join(gitdir, "commondir"))
+    if raw:
+        common = os.path.realpath(raw if os.path.isabs(raw) else os.path.join(gitdir, raw))
+    if not os.path.isdir(common):
+        return []
+    if (_worktree_config_enabled(os.path.join(common, "config"))
+            and not os.path.exists(os.path.join(gitdir, "config.worktree"))):
+        # Fail closed: with the extension on, a created config.worktree could set
+        # core.hooksPath, and there is no existing file to overlay read-only.
+        return []
+    args: list[str] = ["-v", f"{dotgit}:/workspace/.git:ro", "-v", f"{common}:{common}"]
+    if gitdir != common:
+        # Overlay every ancestor of gitdir inside common read-only, then mount gitdir
+        # read-write on top: otherwise sandboxed bash could rename/recreate the gitdir dir.
+        rel = os.path.relpath(gitdir, common)
+        if not rel.startswith(".."):
+            parts = rel.split(os.sep)
+            for depth in range(1, len(parts)):
+                ancestor = os.path.join(common, *parts[:depth])
+                args += ["-v", f"{ancestor}:{ancestor}:ro"]
+        args += ["-v", f"{gitdir}:{gitdir}"]
+    seen: set[str] = set()
+    for root in (common, gitdir):
+        for name in (*_GIT_METADATA_READ_ONLY, *_WORKTREE_GIT_STATIC):
+            source = os.path.join(root, name)
+            if source not in seen and os.path.exists(source):
+                seen.add(source)
+                args += ["-v", f"{source}:{source}:ro"]
+    return args
 
 
 def _git_metadata_overlays(workspace: str) -> list[str]:
     """`-v` arguments mounting the executable git metadata read-only over the workspace.
 
-    Only what exists is overlaid (a bind mount needs its source), and only for a real `.git`
-    directory: a `.git` *file* (worktree, submodule) points at a gitdir outside the mount,
-    which the container cannot reach at all. Renaming over a read-only bind mount fails, so
-    `git config` (lockfile + rename) is refused as well as a direct write.
+    Only what exists is overlaid (a bind mount needs its source). A `.git` *directory* lives
+    inside the workspace mount, so its hooks/config are overlaid read-only. A `.git` *file*
+    (worktree, submodule) points at a gitdir outside the mount, which is mounted read-write
+    at its own path so git works, with the same hooks/config read-only overlays protecting
+    host-run git. Renaming over a read-only bind mount fails, so `git config` (lockfile +
+    rename) is refused as well as a direct write.
     """
     git_dir = os.path.join(workspace, ".git")
+    if os.path.isfile(git_dir):
+        return _worktree_git_mounts(workspace, git_dir)
     if not os.path.isdir(git_dir):
         return []
+    config_worktree = os.path.join(git_dir, "config.worktree")
+    if _worktree_config_enabled(os.path.join(git_dir, "config")) and not os.path.exists(config_worktree):
+        # Fail closed: host git would read a config.worktree the sandbox could create in
+        # its writable `.git` dir (core.hooksPath), and there is no file to overlay.
+        return ["-v", f"{git_dir}:/workspace/.git:ro"]
     args: list[str] = []
     for name in _GIT_METADATA_READ_ONLY:
         source = os.path.join(git_dir, name)
@@ -163,14 +256,44 @@ def docker_run_args(container_name: str, workspace: str, image: str,
 #: ``python:3.12-slim`` carries pip and bash and satisfies the project's ``requires-python``. It is
 #: pinned to the **same minor as the project's own interpreter**: the prompt advertises a Python
 #: version, and a sandbox on a different one makes that statement false for the environment
-#: ``run_bash`` actually executes in. It has no git — neither did ``ubuntu:22.04``, so nothing
-#: regresses. Override with ``WISP_SANDBOX_IMAGE`` when a project needs a different toolchain.
+#: ``run_bash`` actually executes in. Override with ``WISP_SANDBOX_IMAGE`` when a project needs a
+#: different toolchain.
+#:
+#: ``docker/wisp-sandbox.Dockerfile`` builds ``wisp-sandbox:latest`` with Python, pytest, git,
+#: Node/npm, curl, ripgrep and build tools. When that image is present locally it is preferred
+#: over the bare Python base, so a workspace's Node/Go/Rust tests and in-sandbox git work without
+#: the operator naming an image. Unset and not built: the pinned Python base, fail-safe.
 _DEFAULT_SANDBOX_IMAGE = "python:3.12-slim"
+_PREFERRED_SANDBOX_IMAGE = "wisp-sandbox:latest"
+
+
+@lru_cache(maxsize=8)
+def _docker_image_present(image: str) -> bool:
+    docker = shutil.which("docker")
+    if not docker:
+        return False
+    try:
+        return subprocess.run(
+            [docker, "image", "inspect", image],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+        ).returncode == 0
+    except Exception:
+        return False
+
+
+def reset_sandbox_image_cache() -> None:
+    """Forget the local image probe (tests, or after building a new image)."""
+    _docker_image_present.cache_clear()
 
 
 def sandbox_image() -> str:
-    """The image for the Docker sandbox — ``WISP_SANDBOX_IMAGE`` or the default."""
-    return os.environ.get("WISP_SANDBOX_IMAGE", "").strip() or _DEFAULT_SANDBOX_IMAGE
+    """The image for the Docker sandbox: ``WISP_SANDBOX_IMAGE``, else ``wisp-sandbox:latest`` when built, else the Python base."""
+    explicit = os.environ.get("WISP_SANDBOX_IMAGE", "").strip()
+    if explicit:
+        return explicit
+    if _docker_image_present(_PREFERRED_SANDBOX_IMAGE):
+        return _PREFERRED_SANDBOX_IMAGE
+    return _DEFAULT_SANDBOX_IMAGE
 
 
 def sandbox_network() -> str:
@@ -347,7 +470,13 @@ class DockerSandbox(SandboxProvider):
         rel = os.path.relpath(resolved, os.path.realpath(self.workspace))
         workdir = "/workspace" if rel == "." else "/workspace/" + rel.replace(os.sep, "/")
         exec_cmd = [
-            "docker", "exec", "-w", workdir, self.container_name,
+            "docker", "exec", "-w", workdir,
+            # The workspace is a bind mount owned by the host uid; git inside the container
+            # runs as root and refuses it as "dubious ownership" without this.
+            "-e", "GIT_CONFIG_COUNT=1",
+            "-e", "GIT_CONFIG_KEY_0=safe.directory",
+            "-e", "GIT_CONFIG_VALUE_0=*",
+            self.container_name,
             "bash", "-c", command,
         ]
         try:
