@@ -47,6 +47,7 @@ model runs, downloads and deletions remain operator gates.
 
 | Check | Result |
 |---|---|
+| Combined changed-surface gate (workflow node `p6-live-proof`) | **415 passed** (34.8s) + live parity script PASS on committed tree |
 | `pytest tests/test_sandbox.py tests/test_sandbox_git_metadata_readonly.py tests/test_sandbox_network.py tests/test_preflight_doctor.py tests/test_repl_converge.py tests/test_converge_revert.py tests/test_unattended_auto_approve.py tests/reliability/{test_next_autonomous_wiring,test_criteria_derivation_authority,test_structured_criteria,test_objective_flag_composition,test_current_flags_pins}.py` | **368 passed** (31.7s) |
 | `python scripts/derive_current_flags.py` + `tests/reliability/test_current_flags_pins.py` | page regenerated (2-line pin change); **31 passed** |
 | `python scripts/verify_sandbox_parity.py` (real Docker, linked worktree, `--network none`) | **PASS** — 10/10 probes, including refused commondir/gitdir/hooks/config writes and refused gitdir rename |

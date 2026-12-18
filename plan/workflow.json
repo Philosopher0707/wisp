@@ -46,18 +46,24 @@
         "regenerate plan/WORKFLOW.md from scripts/workflow.py graph"
       ],
       "done_when": "requirements doc, session record and learning entry exist in tree; workflow.py check p0-requirements exits 0",
-      "status": "todo",
+      "status": "done",
       "checks": [
         "test -f research/wisp-production-autonomy-requirements-2026-12-18.md",
         "grep -q \"R1\" research/wisp-production-autonomy-requirements-2026-12-18.md && grep -q \"Sandbox parity\\|Sandbox toolchain parity\" research/wisp-production-autonomy-requirements-2026-12-18.md",
         "test -f knowledge/session-2026-12-18-sandbox-parity.md",
         "grep -q \"F12\" AGENTS_LEARNING.md && grep -q \"F12 sandbox parity\" CONTEXT.md"
+      ],
+      "log": [
+        "2026-12-18 check passed (4/4)",
+        "2026-12-18 done"
       ]
     },
     {
       "id": "p1-sandbox-toolchain",
       "title": "Sandbox toolchain parity: wisp-sandbox image preferred when built, doctor requires git + workspace toolchain",
-      "deps": ["p0-requirements"],
+      "deps": [
+        "p0-requirements"
+      ],
       "gate": "commit",
       "steps": [
         "build wisp-sandbox:latest from docker/wisp-sandbox.Dockerfile (Python deps + git/node/npm/curl/rg/gcc)",
@@ -66,17 +72,23 @@
         "tests: tests/test_sandbox.py, tests/test_preflight_doctor.py"
       ],
       "done_when": "built image runs pytest/git/node/npm/curl/rg/gcc; doctor deep check fails naming missing tools; sandbox tests green",
-      "status": "todo",
+      "status": "done",
       "checks": [
         "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_sandbox.py tests/test_sandbox_network.py tests/test_preflight_doctor.py -q -p no:cacheprovider",
         "docker image inspect wisp-sandbox:latest >/dev/null",
         "docker run --rm --network none --entrypoint sh wisp-sandbox:latest -c 'python3 -m pytest --version && git --version && node --version && npm --version && curl --version >/dev/null && rg --version >/dev/null && gcc --version >/dev/null' >/dev/null"
+      ],
+      "log": [
+        "2026-12-18 check passed (3/3)",
+        "2026-12-18 done"
       ]
     },
     {
       "id": "p2-worktree-git-parity",
       "title": "Linked worktree git works in the sandbox; commondir/gitdir/ancestor/config.worktree escape closed; live parity script",
-      "deps": ["p1-sandbox-toolchain"],
+      "deps": [
+        "p1-sandbox-toolchain"
+      ],
       "gate": "commit",
       "steps": [
         "mount .git file target, common dir, read-only ancestor dirs, RW gitdir and read-only hooks/config/config.worktree/commondir/gitdir",
@@ -85,16 +97,22 @@
         "tests: tests/test_sandbox_git_metadata_readonly.py and tests/test_sandbox.py"
       ],
       "done_when": "real container runs git status/log/commit in a worktree, refuses commondir/gitdir/hooks/config writes and gitdir rename, blocks egress; tests green",
-      "status": "todo",
+      "status": "done",
       "checks": [
         "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_sandbox_git_metadata_readonly.py tests/test_sandbox.py -q -p no:cacheprovider",
         "$HOME/.venvs/wisp/bin/python scripts/verify_sandbox_parity.py"
+      ],
+      "log": [
+        "2026-12-18 check passed (2/2)",
+        "2026-12-18 done"
       ]
     },
     {
       "id": "p3-criteria-routing",
       "title": "REPL loop gate assess() reads the same criteria flags as converge_on_objective and accepts declared criteria",
-      "deps": ["p0-requirements"],
+      "deps": [
+        "p0-requirements"
+      ],
       "gate": "commit",
       "steps": [
         "pass strict/use_declaration flags from autonomous helpers into explain_acceptance",
@@ -102,15 +120,21 @@
         "red-then-green test in tests/test_repl_converge.py"
       ],
       "done_when": "declared-criteria objective is verifiable with the flag on and the gate routes it to the loop; test_repl_converge green",
-      "status": "todo",
+      "status": "done",
       "checks": [
         "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_repl_converge.py -q -p no:cacheprovider"
+      ],
+      "log": [
+        "2026-12-18 check passed (1/1)",
+        "2026-12-18 done"
       ]
     },
     {
       "id": "p4-flags-pins",
       "title": "Fix stale CURRENT_FLAGS.md read-site pins and regenerate the derived page",
-      "deps": ["p0-requirements"],
+      "deps": [
+        "p0-requirements"
+      ],
       "gate": "commit",
       "steps": [
         "update verification_loop pins in scripts/derive_current_flags.py from stateless.py:546,1468 to 556,1492",
@@ -118,31 +142,45 @@
         "run tests/reliability/test_current_flags_pins.py"
       ],
       "done_when": "CURRENT_FLAGS.md matches the generator and the committed tree (git diff clean) and the pin tests pass",
-      "status": "todo",
+      "status": "done",
       "checks": [
         "$HOME/.venvs/wisp/bin/python scripts/derive_current_flags.py && git diff --exit-code CURRENT_FLAGS.md",
         "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/reliability/test_current_flags_pins.py -q -p no:cacheprovider"
+      ],
+      "log": [
+        "2026-12-18 check passed (2/2)",
+        "2026-12-18 done"
       ]
     },
     {
       "id": "p5-unattended-resume",
       "title": "Autonomous convergence, declared criteria, keep-or-revert, journal resume and unattended approval stay wired and tested",
-      "deps": ["p2-worktree-git-parity", "p3-criteria-routing"],
+      "deps": [
+        "p2-worktree-git-parity",
+        "p3-criteria-routing"
+      ],
       "gate": "commit",
       "steps": [
         "run scripted REPL convergence, revert, unattended approval and convergence-controller suites",
         "run criteria-derivation authority, structured criteria, objective flag composition and wiring suites"
       ],
       "done_when": "all listed autonomous-loop/resume/approval suites pass without live paid models",
-      "status": "todo",
+      "status": "done",
       "checks": [
         "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_repl_converge.py tests/test_converge_revert.py tests/test_unattended_auto_approve.py tests/reliability/test_next_convergence_controller.py tests/reliability/test_next_autonomous_wiring.py tests/reliability/test_criteria_derivation_authority.py tests/reliability/test_structured_criteria.py tests/reliability/test_objective_flag_composition.py -q -p no:cacheprovider"
+      ],
+      "log": [
+        "2026-12-18 check passed (1/1)",
+        "2026-12-18 done"
       ]
     },
     {
       "id": "p6-live-proof",
       "title": "Combined live proof + regression gate for the changed surface (docker parity script, sandbox/doctor/converge/pins suites)",
-      "deps": ["p4-flags-pins", "p5-unattended-resume"],
+      "deps": [
+        "p4-flags-pins",
+        "p5-unattended-resume"
+      ],
       "gate": "commit",
       "steps": [
         "run scripts/verify_sandbox_parity.py against the built image",
@@ -150,10 +188,14 @@
         "record results in the requirements doc and node log"
       ],
       "done_when": "live parity script PASS and combined changed-surface tests green on the committed tree",
-      "status": "todo",
+      "status": "done",
       "checks": [
         "$HOME/.venvs/wisp/bin/python scripts/verify_sandbox_parity.py",
         "PYTHONPATH=\"$PWD\" $HOME/.venvs/wisp/bin/python -m pytest tests/test_sandbox.py tests/test_sandbox_git_metadata_readonly.py tests/test_sandbox_network.py tests/test_preflight_doctor.py tests/test_repl_converge.py tests/test_converge_revert.py tests/test_unattended_auto_approve.py tests/reliability/test_current_flags_pins.py tests/reliability/test_next_convergence_controller.py tests/reliability/test_next_autonomous_wiring.py tests/reliability/test_criteria_derivation_authority.py tests/reliability/test_structured_criteria.py tests/reliability/test_objective_flag_composition.py -q -p no:cacheprovider"
+      ],
+      "log": [
+        "2026-12-18 check passed (2/2)",
+        "2026-12-18 done"
       ]
     }
   ]
