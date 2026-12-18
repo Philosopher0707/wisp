@@ -462,3 +462,75 @@ class TestWebSearchBotChallenge:
 
         assert result["status"] == "ok"
         assert result["metadata"]["num_results"] == 0
+
+
+class TestWebSearchQuietFallback:
+    """Search fallback chatter is file-only and logged once, never on console."""
+
+    def test_ddgs_failure_warns_once_to_file_and_not_console(
+        self, local_ddg, monkeypatch, tmp_path
+    ):
+        import io
+        import logging
+        import sys
+        import types
+
+        import agent.logger as alog
+        import wisp.tools.web as web
+        from wisp.tools import tool_web_search
+
+        monkeypatch.setenv("REQUESTS_CA_BUNDLE", local_ddg["trusted"])
+        monkeypatch.setattr(web, "_ddgs_warned", False)
+
+        class _BlockedDDGS:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def text(self, *args, **kwargs):
+                raise RuntimeError("DuckDuckGo returned 202 challenge")
+
+        monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=_BlockedDDGS))
+        monkeypatch.setitem(sys.modules, "duckduckgo_search", None)
+
+        monkeypatch.setattr(alog, "LOG_PATH", tmp_path / "runtime.log")
+        stream = io.StringIO()
+        console = logging.StreamHandler(stream)
+        root = logging.getLogger()
+        alog.install()
+        root.addHandler(console)
+        try:
+            for _ in range(3):
+                result = json.loads(tool_web_search("python dataclasses", num_results=3))
+                assert result["status"] == "ok"
+                assert result["metadata"]["backend"] == "html"
+        finally:
+            root.removeHandler(console)
+            alog.uninstall()
+
+        assert "ddgs/duckduckgo_search failed" not in stream.getvalue()
+        log_text = (tmp_path / "runtime.log").read_text()
+        assert log_text.count("ddgs/duckduckgo_search failed") == 1
+
+    def test_ddgs_library_warning_is_file_only(self, monkeypatch, tmp_path):
+        import io
+        import logging
+
+        import agent.logger as alog
+
+        monkeypatch.setattr(alog, "LOG_PATH", tmp_path / "runtime.log")
+        stream = io.StringIO()
+        console = logging.StreamHandler(stream)
+        root = logging.getLogger()
+        alog.install()
+        root.addHandler(console)
+        try:
+            logging.getLogger("ddgs.ddgs").warning("backend is not set. Using 'auto'")
+        finally:
+            root.removeHandler(console)
+            alog.uninstall()
+
+        assert stream.getvalue() == ""
+        assert "backend is not set" in (tmp_path / "runtime.log").read_text()

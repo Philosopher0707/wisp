@@ -117,9 +117,9 @@ def _forward_task_event(sink: Any, event: OrchestratorEvent) -> None:
 
     The blocking fanout path has no manager entries, so the orchestrator
     authors started/settled itself keyed by contract name. Best-effort:
-    telemetry must never break the run path. The runner emits only
-    TASK_STARTED / TASK_COMPLETED / TASK_FAILED / TASK_RETRY — per-tool
-    granularity needs runner surgery and stays a follow-up.
+    telemetry must never break the run path. Per-tool runner progress is
+    folded into concise progress entries; other TASK_* events record their
+    kind so nothing silently disappears.
     """
     try:
         kind = getattr(event, "event_type", "")
@@ -139,6 +139,10 @@ def _forward_task_event(sink: Any, event: OrchestratorEvent) -> None:
         elif kind == EventKind.TASK_FAILED:
             err = str(payload.get("error", "") or "")[:160]
             sink.append(worker, "settled", mask_text(f"failed: {err}"))
+        elif kind == EventKind.TASK_PROGRESS:
+            detail = str(payload.get("progress", "") or "")[:200]
+            if detail:
+                sink.append(worker, "progress", mask_text(detail))
         elif kind:
             detail = str(payload.get("error", "") or "")[:200]
             text = f"{kind}{(': ' + detail) if detail else ''}"
@@ -544,9 +548,9 @@ class SubagentOrchestrator:
 
     # ── Token budget API ───────────────────────────────────────────────
 
-    def set_approval_handler(self, handler: Any) -> None:
+    def set_approval_handler(self, handler: Any, auto_verdict: Any = None) -> None:
         """Let this orchestrator's children ask the person at the keyboard (the CLI passes its transport's approver); None removes it."""
-        self._runner.set_approval_handler(handler)
+        self._runner.set_approval_handler(handler, auto_verdict=auto_verdict)
 
     def set_global_token_budget(self, budget: Optional[int]) -> None:
         self._budget.set_budget(budget)

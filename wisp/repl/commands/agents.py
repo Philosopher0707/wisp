@@ -121,12 +121,17 @@ def _get_orchestrator(agent):
 
 def _print_subagent_progress(event) -> None:
     """Render an OrchestratorEvent through the shared subagent renderer."""
+    import shutil
     import sys
 
     from wisp.tool_executor import orchestrator_event_to_agent_event
     from wisp.transport.renderer import render_subagent_status
 
-    line = render_subagent_status(orchestrator_event_to_agent_event(event))
+    try:
+        width = shutil.get_terminal_size((80, 24)).columns
+    except Exception:
+        width = 80
+    line = render_subagent_status(orchestrator_event_to_agent_event(event), width=width)
     if line:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()

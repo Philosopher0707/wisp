@@ -44,12 +44,14 @@ _PROVIDER_SILENCE: Final[re.Pattern[str]] = re.compile(
     re.I,
 )
 
-# Tool miss / 404 warnings — also file-only. The generic "Tool X failed"
-# arm covers web_fetch/web_search (which the model already sees as
-# tool_result error events — the console line is a duplicate that shreds
-# the spinner mid-fanout).
+# Tool miss / 404 warnings and search-backend fallback chatter — file-only.
+# The generic "Tool X failed" arm covers web_fetch/web_search (the model
+# already sees a tool_result error event; the console line is a duplicate
+# that shreds the spinner mid-fanout). Search-engine library warnings
+# (ddgs) are equally routine when the backend falls through to HTML.
 _TOOL_MISS_RE: Final[re.Pattern[str]] = re.compile(
-    r"Tool \w+ failed|File not found:|Path not found:|Cannot list|no matches for",
+    r"Tool \w+ failed|File not found:|Path not found:|Cannot list|no matches for|"
+    r"ddgs/duckduckgo_search failed|backend is not set|backends do not exist",
     re.I,
 )
 
@@ -67,6 +69,8 @@ _NOISY_LOGGERS: Final[tuple[str, ...]] = (
     "wisp.providers.mock",
     "wisp.tools.registry",
     "wisp.tools.web",
+    "ddgs.ddgs",
+    "duckduckgo_search",
     "wisp.tools.filesystem",
     "wisp.tools.bash",
     "wisp.multi_agent",

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
+import json
 import logging
 import os
 import time
@@ -30,6 +32,91 @@ SPAWNING_TOOLS = frozenset({
     "spawn", "fanout", "spawn_background", "subagent_send",
     "orchestrate_vote", "orchestrate_map_reduce", "orchestrate_chain", "orchestrate_dag",
 })
+
+#: Where `run()` publishes its progress callback for the child tool loop. A
+#: ContextVar keeps parallel children's callbacks apart without changing
+#: `_run_agent`'s long-standing signature (tests and callers patch it).
+_child_progress: contextvars.ContextVar[tuple[Any, str, str] | None] = contextvars.ContextVar(
+    "wisp_child_progress", default=None,
+)
+
+_PROGRESS_ARG_KEYS = (
+    "path", "filepath", "query", "command", "url", "pattern", "file",
+    "task", "description", "role",
+)
+_PROGRESS_SIZE_KEYS = frozenset({
+    "content", "text", "old_text", "new_text", "old", "new", "patch",
+    "code", "edits", "arguments", "args",
+})
+
+
+def _progress_args(args: Any, limit: int = 80) -> str:
+    """One compact, human-readable argument for live progress lines."""
+    if not isinstance(args, dict) or not args:
+        return ""
+    key = next((k for k in _PROGRESS_ARG_KEYS if k in args), next(iter(args)))
+    val = args[key]
+    if key in _PROGRESS_SIZE_KEYS and isinstance(val, (str, list, dict)):
+        shown = f"({len(val)} chars)" if isinstance(val, str) else f"({len(val)} items)"
+    elif isinstance(val, str):
+        shown = " ".join(val.split())
+    elif isinstance(val, (list, tuple, dict)):
+        shown = f"({len(val)} items)"
+    else:
+        shown = str(val)
+    if len(shown) > limit:
+        shown = shown[: limit - 1] + "…"
+    return f"{key}={shown}"
+
+
+def _progress_result(result: Any, limit: int = 140) -> tuple[bool, str]:
+    """`(ok, short preview)` for a child's tool result, never raising."""
+    try:
+        from wisp.core.events import is_error_outcome
+        ok = not is_error_outcome(result)
+    except Exception:
+        ok = True
+    text = ""
+    if isinstance(result, dict):
+        data = result.get("data")
+        text = str(data if data is not None else result.get("error", ""))
+    elif isinstance(result, str):
+        raw = result.strip()
+        parsed: Any = None
+        if raw.startswith("{"):
+            try:
+                parsed = json.loads(raw)
+            except (ValueError, TypeError):
+                parsed = None
+        if isinstance(parsed, dict):
+            data = parsed.get("data")
+            text = str(data if data is not None else parsed.get("error", ""))
+        else:
+            text = raw
+    elif result is not None:
+        text = str(result)
+    text = " ".join(text.split())
+    if len(text) > limit:
+        text = text[: limit - 1] + "…"
+    return ok, text
+
+
+async def _emit_child_progress(payload: dict[str, Any]) -> None:
+    """Send one TASK_PROGRESS event to the parent's render loop, if any."""
+    ctx = _child_progress.get()
+    if ctx is None:
+        return
+    callback, task_id, role = ctx
+    tool = str(payload.get("tool", "") or "")
+    if payload.get("phase") == "result":
+        progress = f"{tool} {'ok' if payload.get('ok', True) else 'failed'}".strip()
+    else:
+        progress = f"{tool} {payload.get('args', '')}".strip()
+    event_payload = {"role": role, "progress": progress, **payload}
+    try:
+        await SubagentRunner._emit(callback, task_id, EventKind.TASK_PROGRESS, event_payload)
+    except Exception:
+        logger.debug("Subagent progress emit failed", exc_info=True)
 
 
 def child_may_spawn(depth: int, max_depth: int) -> bool:
@@ -383,6 +470,9 @@ class SubagentRunner:
                 {
                     "role": contract.role,
                     "description": contract.task,
+                    "prompt": contract.task[:4000],
+                    "max_iterations": int(contract.max_iterations),
+                    "timeout_seconds": float(contract.timeout_seconds),
                     "capabilities": _start_capabilities,
                     "unbounded": _start_unbounded,
                 },
@@ -393,15 +483,23 @@ class SubagentRunner:
             # one is the backstop. It must sit measurably later: set equal, a busy loop expires both in the same
             # tick, both cancel the task, and the backstop wins with an empty round.
             async with asyncio.timeout(contract.timeout_seconds + _OUTER_DEADLINE_GRACE_S):
-                result_dict = await self._run_agent(
-                    contract,
-                    child_cfg,
-                    session,
-                    system_prompt,
-                    agent_workspace,
-                    tool_calls_log,
-                    deadline,
+                token = (
+                    _child_progress.set((progress_callback, contract.name, contract.role))
+                    if progress_callback else None
                 )
+                try:
+                    result_dict = await self._run_agent(
+                        contract,
+                        child_cfg,
+                        session,
+                        system_prompt,
+                        agent_workspace,
+                        tool_calls_log,
+                        deadline,
+                    )
+                finally:
+                    if token is not None:
+                        _child_progress.reset(token)
 
             from datetime import datetime, timezone
             session["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -464,6 +562,7 @@ class SubagentRunner:
                 payload: dict[str, Any] = {
                     "role": contract.role,
                     "elapsed": duration,
+                    "iterations_used": subagent_result.iterations_used,
                 }
                 if subagent_result.success:
                     payload["files_changed"] = subagent_result.files_changed
@@ -762,12 +861,31 @@ class SubagentRunner:
                                     contract.name, budget_error,
                                 )
                                 break
+                            if name:
+                                await _emit_child_progress({
+                                    "phase": "call",
+                                    "tool": str(name),
+                                    "args": _progress_args(args),
+                                })
                             # Content after a tool call belongs to the next
                             # round — pre-action narration is not the answer.
                             output_text = ""
                         elif etype == "tool_result":
                             _record_observation(observations, event, pending_writes)
                             result_data = event.get("result", "")
+                            result_name = str(_event_field(event, "name", "") or "")
+                            if result_name:
+                                ok, preview = _progress_result(result_data)
+                                payload_out: dict[str, Any] = {
+                                    "phase": "result",
+                                    "tool": result_name,
+                                    "ok": ok,
+                                    "preview": preview,
+                                }
+                                _dur = _event_field(event, "duration_ms")
+                                if isinstance(_dur, (int, float)):
+                                    payload_out["duration_ms"] = _dur
+                                await _emit_child_progress(payload_out)
                             budget_error = _spend(budget, result_data if isinstance(result_data, str) else "")
                             if budget_error:
                                 logger.warning(
@@ -942,12 +1060,31 @@ class SubagentRunner:
                                 contract.name, budget_error,
                             )
                             break
+                        if name:
+                            await _emit_child_progress({
+                                "phase": "call",
+                                "tool": str(name),
+                                "args": _progress_args(args),
+                            })
                         # Content after a tool call belongs to the next
                         # round — pre-action narration is not the answer.
                         output_text = ""
                     elif etype == "tool_result":
                         _record_observation(observations, event, pending_writes)
                         result_data = event.get("result", "")
+                        result_name = str(_event_field(event, "name", "") or "")
+                        if result_name:
+                            ok, preview = _progress_result(result_data)
+                            payload_out: dict[str, Any] = {
+                                "phase": "result",
+                                "tool": result_name,
+                                "ok": ok,
+                                "preview": preview,
+                            }
+                            _dur = _event_field(event, "duration_ms")
+                            if isinstance(_dur, (int, float)):
+                                payload_out["duration_ms"] = _dur
+                            await _emit_child_progress(payload_out)
                         budget_error = _spend(budget, result_data if isinstance(result_data, str) else "")
                         if budget_error:
                             logger.warning(
@@ -1050,11 +1187,11 @@ class SubagentRunner:
                         or "default"))
         return child_principal(parent, contract, capabilities=effective_tools)
 
-    def set_approval_handler(self, handler: Any) -> None:
+    def set_approval_handler(self, handler: Any, auto_verdict: Any = None) -> None:
         """Give children somebody to ask (the CLI's approver), or take it away with None. See `approval_relay`."""
         from wisp.multi_agent.approval_relay import ApprovalBroker
 
-        self._approvals = ApprovalBroker(handler) if handler is not None else None
+        self._approvals = ApprovalBroker(handler, auto_verdict=auto_verdict) if handler is not None else None
 
     def _approval_kwargs(self, contract: SubagentContract) -> dict[str, Any]:
         """`approval_handler=` for this child's turn, or nothing: a child with no approver is refused, which is also what its contract's `auto_approve` is for.

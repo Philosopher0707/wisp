@@ -43,12 +43,26 @@ MAX_REQUESTS_PER_CHILD = 25
 class ApprovalBroker:
     """Holds the host's approver and serves the children of one orchestrator, one prompt at a time."""
 
-    def __init__(self, host: Callable[[dict], Any], announce: bool = True) -> None:
+    def __init__(self, host: Callable[[dict], Any], announce: bool = True,
+                 auto_verdict: Callable[[dict], bool | None] | None = None) -> None:
         self._host = host
         #: Write "subagent 'x' is asking" to stderr before the host's prompt: the terminal's chrome. A host that shows whose request it is itself (the server's
         #: frame, the TUI's modal) turns it off, because stderr is its log or its screen.
         self.announce = announce
+        #: A verdict the host's transport reaches from session state alone (auto-approve, block, tool already allowed/denied). It answers before the
+        #: request is counted or announced: the person is not asked, so there is no prompt to announce and no prompt budget to spend.
+        self._auto_verdict = auto_verdict
         self._locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+    def auto_verdict(self, event: dict) -> bool | None:
+        if self._auto_verdict is None:
+            return None
+        try:
+            verdict = self._auto_verdict(event)
+        except Exception:
+            logger.warning("auto-verdict failed for a subagent request; asking the host", exc_info=True)
+            return None
+        return verdict if isinstance(verdict, bool) else None
 
     def _lock(self) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
@@ -84,6 +98,9 @@ class ChildApproval:
         self._asked = 0
 
     async def __call__(self, event: dict) -> bool:
+        verdict = self._broker.auto_verdict(event)
+        if verdict is not None:
+            return verdict
         self._asked += 1
         if self._asked > self._limit:
             logger.warning("subagent %s asked for approval more than %d times; refusing without asking", self._name, self._limit)

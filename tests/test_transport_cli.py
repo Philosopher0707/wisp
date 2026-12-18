@@ -965,6 +965,48 @@ class TestFanoutDigest:
         })
         assert "1/1 succeeded" in _coerce_tool_data(envelope)
 
+    def test_outer_envelope_dict_renders_prompt_and_files(self):
+        from wisp.transport.cli import _coerce_tool_data
+
+        payload = {"status": "ok", "tool": "fanout", "data": {
+            "ok": False,
+            "results": [
+                {"task": "fanout-0-coder", "prompt": "Refactor the parser",
+                 "ok": True, "elapsed_seconds": 12.5,
+                 "summary": "parser split into two modules",
+                 "files": ["a.py", "b.py"]},
+                {"task": "fanout-1-tester", "prompt": "Add tests for parser",
+                 "ok": False, "error": "pytest missing", "elapsed_seconds": 0.4},
+            ],
+            "total_elapsed_seconds": 13.0,
+        }}
+        out = _coerce_tool_data(payload)
+        assert "fanout: 1/2 succeeded · 13.0s" in out
+        assert "Refactor the parser" in out and "2 files" in out
+        assert "parser split into two modules" in out
+        assert "Add tests for parser" in out and "pytest missing" in out
+        assert '"results"' not in out
+        assert "1/2 succeeded" in _coerce_tool_data(payload["data"])
+
+    def test_background_launch_dict_envelope_renders_roster(self):
+        from wisp.transport.cli import _coerce_tool_data
+
+        payload = {"status": "ok", "tool": "fanout", "data": {
+            "mode": "background",
+            "agents": [{"agent_id": "a1", "label": "fanout-0-coder", "role": "coder"}],
+            "note": "1 subagent(s) running in background.",
+        }}
+        out = _coerce_tool_data(payload)
+        assert "launched 1 background agent(s): coder" in out
+        assert "fanout-0-coder" in out and "running in background" in out
+
+    def test_spawn_result_dict_envelope_unwraps_summary(self):
+        from wisp.transport.cli import _coerce_tool_data
+
+        out = _coerce_tool_data({"status": "ok", "tool": "spawn", "data": {
+            "ok": True, "summary": "done", "files": ["x.py"]}})
+        assert out == "done\nFiles: x.py"
+
 
 class TestSubagentLifecycleHonesty:
     def test_failed_child_maps_to_task_failed_event(self):

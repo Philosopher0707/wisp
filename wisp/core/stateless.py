@@ -1747,13 +1747,17 @@ class WispAgentCore:
                 lines.append("- background agents finished since your last turn:")
                 lines.extend(f"  {n}" for n in notifications)
 
-        # Plugin / MCP surface: how many tools beyond built-ins are live.
+        # Plugin / MCP surface: how many advertised tools beyond built-ins are live.
         if self.extensions is not None:
             try:
                 from wisp.tools.registry import TOOL_SCHEMAS as _BUILTIN_SCHEMAS
-                ext_n = len(self._get_tool_schemas()) - len(_BUILTIN_SCHEMAS)
-                if ext_n > 0:
-                    lines.append(f"- external tools: {ext_n} provided by plugins/MCP servers")
+                thin = self.config is not None and getattr(self.config, "thin_tools", False) is True
+                if not thin:
+                    builtin_names = {_tool_schema_name(s) for s in _BUILTIN_SCHEMAS}
+                    offered = {_tool_schema_name(s) for s in self._get_tool_schemas()}
+                    ext_n = len(offered - builtin_names)
+                    if ext_n > 0:
+                        lines.append(f"- external tools: {ext_n} provided by plugins/MCP servers")
             except Exception:
                 pass  # inventory is advisory — never break prompt building
 
@@ -2133,8 +2137,10 @@ class WispAgentCore:
             except Exception as e:
                 logger.warning("Failed to list extension tools: %s", e)
 
-        # _get_tool_schemas() already includes extensions. Count only unique
+        # _get_tool_schemas() already includes extensions; count only unique
         # extension names that survived the built-in precedence and filters.
+        # They are already listed individually above — say where they come
+        # from, never "N additional" (which read as unlisted tools).
         from wisp.tools.registry import TOOL_SCHEMAS
 
         if self.config is not None and getattr(self.config, "thin_tools", False) is True:
@@ -2158,7 +2164,7 @@ class WispAgentCore:
         lines.extend(f"- {n}: {d}" for n, d in entries)
         if ext_count:
             lines.append(
-                f"({ext_count} additional tool(s) provided by plugins/MCP servers)"
+                f"({ext_count} tool(s) in the list above are provided by plugins/MCP servers)"
             )
         return "\n".join(lines)
 

@@ -22,7 +22,7 @@
 > `—` therefore means *no catch inside these roots*, which is **not** the same claim as
 > *unhandled* — see §(c).
 >
-> Generated 2026-09-30 at `e87811a` · **57 classes** · **314 raise sites** · **70 catch sites** · **9 with no test naming them**.
+> Generated 2026-09-30 at `dc641bb` · **57 classes** · **314 raise sites** · **70 catch sites** · **9 with no test naming them**.
 
 ---
 
@@ -31,10 +31,10 @@
 | exception | base | role | phase | defined_at | raise_sites | first_raise | caught_at | adr |
 |---|---|---|---|---|---|---|---|---|
 | `ExitREPL` | `Exception` | verdict | cli | `wisp/exceptions.py:13` | 1 | `wisp/repl/commands/core.py:175` | `wisp/cli/dispatcher.py:179`, `wisp/cli/dispatcher.py:208`, `wisp/entry.py:698`, `wisp/repl/commands/__init__.py:108` | — |
-| `ApprovalCancelled` | `Exception` | verdict | approval | `wisp/exceptions.py:17` | 1 | `wisp/transport/cli.py:960` | `wisp/core/approval_gate.py:118`, `wisp/core/approval_gate.py:147`, `wisp/multi_agent/approval_relay.py:66`, `wisp/tool_executor.py:882` | — |
-| `ApprovalTimeout` | `Exception` | verdict | approval | `wisp/exceptions.py:33` | 1 | `wisp/transport/cli.py:923` | `wisp/core/approval_gate.py:128`, `wisp/multi_agent/approval_relay.py:66`, `wisp/tool_executor.py:895` | — |
+| `ApprovalCancelled` | `Exception` | verdict | approval | `wisp/exceptions.py:17` | 1 | `wisp/transport/cli.py:997` | `wisp/core/approval_gate.py:118`, `wisp/core/approval_gate.py:147`, `wisp/multi_agent/approval_relay.py:80`, `wisp/tool_executor.py:922` | — |
+| `ApprovalTimeout` | `Exception` | verdict | approval | `wisp/exceptions.py:33` | 1 | `wisp/transport/cli.py:960` | `wisp/core/approval_gate.py:128`, `wisp/multi_agent/approval_relay.py:80`, `wisp/tool_executor.py:935` | — |
 | `_TransientOpenError` | `Exception` | recoverable | provider | `wisp/core/provider_stream.py:44` | 1 | `wisp/core/provider_stream.py:235` | `wisp/core/provider_stream.py:342` | — |
-| `FirstTokenTimeout` | `asyncio.TimeoutError` | recoverable | subagent | `wisp/multi_agent/_runner.py:186` | 1 | `wisp/multi_agent/_runner.py:246` | `wisp/multi_agent/_runner.py:481`, `wisp/multi_agent/_runner.py:786`, `wisp/multi_agent/_runner.py:966` | — |
+| `FirstTokenTimeout` | `asyncio.TimeoutError` | recoverable | subagent | `wisp/multi_agent/_runner.py:273` | 1 | `wisp/multi_agent/_runner.py:333` | `wisp/multi_agent/_runner.py:580`, `wisp/multi_agent/_runner.py:904`, `wisp/multi_agent/_runner.py:1103` | — |
 | `CircuitOpenError` | `Exception` | recoverable | provider | `wisp/infra/circuit_breaker.py:175` | 2 | `wisp/infra/circuit_breaker.py:93` | `wisp/core/stateless.py:1387` | — |
 | `CircuitBreakerOpenError` | `Exception` | recoverable | subagent | `wisp/multi_agent/_circuit_breaker.py:102` | 1 | `wisp/multi_agent/_circuit_breaker.py:44` | — | — |
 | `_Exit` | `Exception` | recoverable | cli | `wisp/review/cli.py:32` | 1 | `wisp/review/cli.py:48` | `wisp/review/cli.py:141`, `wisp/review/cli.py:202` | — |
@@ -61,7 +61,7 @@
 | `JobLimitError` | `ToolError` | guard | tool | `wisp/jobs/spawn.py:20` | 2 | `wisp/jobs/spawn.py:41` | — | — |
 | `SourceError` | `Exception` | fault | cli | `wisp/review/source.py:39` | 15 | `wisp/review/source.py:59` | `wisp/review/cli.py:152`, `wisp/review/source.py:202`, `wisp/review/source.py:235` | — |
 | `TriageError` | `Exception` | fault | cli | `wisp/review/triage.py:58` | 5 | `wisp/review/triage.py:277` | `wisp/review/cli.py:212` | — |
-| `ToolError` | `Exception` | fault | tool | `wisp/tools/errors.py:8` | 92 | `agent/fast_tools.py:47` | `agent/tools/batch_reader.py:386`, `agent/tools/batch_reader.py:629`, `wisp/cli/dispatcher.py:398`, `wisp/jobs/supervisor.py:102`, `wisp/tool_executor.py:279`, `wisp/tool_executor.py:1409`, `wisp/tool_executor.py:1522`, `wisp/tools/_utils.py:477`, `wisp/tools/bash.py:211`, `wisp/tools/filesystem.py:129`, `wisp/tools/filesystem.py:243`, `wisp/tools/filesystem.py:346`, `wisp/tools/registry.py:1309`, `wisp/tools/registry.py:1451` | — |
+| `ToolError` | `Exception` | fault | tool | `wisp/tools/errors.py:8` | 92 | `agent/fast_tools.py:47` | `agent/tools/batch_reader.py:386`, `agent/tools/batch_reader.py:629`, `wisp/cli/dispatcher.py:398`, `wisp/jobs/supervisor.py:102`, `wisp/tool_executor.py:319`, `wisp/tool_executor.py:1449`, `wisp/tool_executor.py:1562`, `wisp/tools/_utils.py:477`, `wisp/tools/bash.py:211`, `wisp/tools/filesystem.py:129`, `wisp/tools/filesystem.py:243`, `wisp/tools/filesystem.py:346`, `wisp/tools/registry.py:1309`, `wisp/tools/registry.py:1451` | — |
 | `PlanError` | `Exception` | fault | plan | `wisp/graph/planner.py:72` | 28 | `wisp/graph/planner.py:87` | `wisp/graph/cli.py:333`, `wisp/graph/cli.py:375`, `wisp/graph/planner.py:314`, `wisp/graph/planner.py:396` | — |
 | `LSPServerError` | `Exception` | fault | tool | `wisp/lsp/client.py:24` | 16 | `wisp/lsp/client.py:78` | `wisp/lsp/client.py:529`, `wisp/lsp/manager.py:174`, `wisp/lsp/manager.py:188` | — |
 | `SearchReplaceError` | `ValueError` | fault | tool | `wisp/core/mutator/search_replace.py:38` | 3 | `wisp/core/mutator/search_replace.py:59` | — | — |
