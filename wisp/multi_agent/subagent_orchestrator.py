@@ -15,18 +15,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import hashlib
 import json
 import logging
 import os
 import time
 from pathlib import Path
-from collections.abc import Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any, AsyncIterator, Optional
 
 from wisp.config import WispConfig
 from wisp.core.contracts import ToolRisk, risk_for_tool
 from wisp.core.recovery import is_systemic_text
+from wisp.infra.store import UnifiedStore
 
 from ._runner import SubagentRunner
 from ._worktree_manager import WorktreeManager
@@ -36,6 +36,15 @@ from wisp.runs import agents as agent_records
 from wisp.tools import context as _exec_ctx
 from .task import EventKind, OrchestratorEvent, SubagentContract, SubagentResult
 from .task import MAX_SUBAGENT_RETRIES
+from wisp.runtime.idempotency import (
+    IdempotencyGuard,
+    InMemoryStore,
+    OnDuplicate,
+    OutagePolicy,
+    RecordState,
+    SqliteStore,
+    key_for,
+)
 
 #: Marks a child whose worktree changes never reached the workspace.
 CHANGES_NOT_APPLIED = "[CHANGES NOT APPLIED]"
@@ -257,24 +266,22 @@ class ResultCache:
         # SECURITY: include isolation flags so results cached at one depth /
         # branch / worktree / approval mode are never reused in a context
         # with different isolation guarantees (audit P3 #47).
-        parts = [
-            contract.task,
-            contract.role,
-            contract.name,  # identity: vote/patterns need independent executions
-            ",".join(sorted(contract.tools)),
-            str(contract.model or ""),
-            str(contract.workspace or ""),
-            contract.output_format,
-            str(contract.output_schema or ""),
-            str(contract.system_prompt or ""),
-            contract._cache_context,
-            f"depth={contract._subagent_depth}",
-            f"branch={contract._subagent_branch_count}",
-            f"worktree_isolated={contract.worktree_isolated}",
-            f"auto_approve={contract.auto_approve}",
-        ]
-        raw = "|".join(parts)
-        return hashlib.sha256(raw.encode()).hexdigest()[:32]
+        return key_for("subagent-result", {
+            "task": contract.task,
+            "role": contract.role,
+            "name": contract.name,  # identity: vote/patterns need independent executions
+            "tools": sorted(str(t) for t in (contract.tools or ())),
+            "model": str(contract.model or ""),
+            "workspace": str(contract.workspace or ""),
+            "output_format": contract.output_format,
+            "output_schema": contract.output_schema,
+            "system_prompt": contract.system_prompt,
+            "cache_context": contract._cache_context,
+            "depth": contract._subagent_depth,
+            "branch": contract._subagent_branch_count,
+            "worktree_isolated": contract.worktree_isolated,
+            "auto_approve": contract.auto_approve,
+        })
 
     def get(self, contract: SubagentContract) -> SubagentResult | None:
         key = self._key(contract)
@@ -309,6 +316,108 @@ class ResultCache:
         self._cache.clear()
         self._hits = 0
         self._misses = 0
+
+
+class ResultAuthority:
+    """One authority for subagent result reuse: contract cache + duplicate ledger.
+
+    The contract cache is the TTL- and isolation-keyed ``ResultCache``. The
+    duplicate ledger answers a spawn whose role and normalized task already
+    *succeeded* in this session, recorded through ``IdempotencyGuard`` under
+    ``key_for("subagent", ...)`` so both identities derive from the one canonical
+    key: the workspace's durable store when the orchestrator has one, a bounded
+    in-memory store otherwise. Failures are never recorded.
+    """
+
+    def __init__(self, store: Any = None) -> None:
+        self.cache = ResultCache()
+        self._memory_guard = IdempotencyGuard(
+            InMemoryStore(max_records=1000),
+            on_outage=OutagePolicy.FAIL_OPEN,
+            on_duplicate=OnDuplicate.RUN,
+        )
+        # The durable ledger only answers a real session id: "" means no turn is
+        # running, and persisting that would replay one process's result in another.
+        self._durable_guard: IdempotencyGuard | None = None
+        if isinstance(store, UnifiedStore):
+            self._durable_guard = IdempotencyGuard(
+                SqliteStore(store),
+                on_outage=OutagePolicy.FAIL_OPEN,
+                on_duplicate=OnDuplicate.RUN,
+                # A durable store JSON-round-trips the result; the in-memory
+                # ledger keeps the object reference, exactly as the cache does.
+                redact=self._encode,
+            )
+
+    @staticmethod
+    def _encode(result: SubagentResult) -> dict[str, Any]:
+        return {f.name: getattr(result, f.name) for f in dataclasses.fields(result)}
+
+    @staticmethod
+    def _decode(raw: Any) -> SubagentResult | None:
+        if isinstance(raw, SubagentResult):
+            return raw
+        if not isinstance(raw, dict):
+            return None
+        names = {f.name for f in dataclasses.fields(SubagentResult)}
+        try:
+            return SubagentResult(**{k: v for k, v in raw.items() if k in names})
+        except Exception:
+            return None
+
+    @staticmethod
+    def _task_key(contract: SubagentContract, session: str) -> str:
+        task = " ".join(str(contract.task).lower().split())
+        return key_for("subagent", {"session": session, "role": contract.role, "task": task})
+
+    def _ledger(self, contract: SubagentContract) -> tuple[IdempotencyGuard, str]:
+        session = _exec_ctx.root_session_id.get() or ""
+        key = self._task_key(contract, session)
+        if session and self._durable_guard is not None:
+            return self._durable_guard, key
+        return self._memory_guard, key
+
+    def replay(self, contract: SubagentContract) -> SubagentResult | None:
+        if contract.cache:
+            cached = self.cache.get(contract)
+            if cached is not None:
+                return cached
+        independent = (not contract.cache
+                       or bool((getattr(contract, "metadata", None) or {}).get("_independent")))
+        if independent:
+            return None
+        guard, key = self._ledger(contract)
+        try:
+            record = guard.find(key)
+        except Exception:
+            # The ledger is a memo; an unreadable store must not fail the spawn.
+            logger.debug("Duplicate ledger read failed for %s", contract.name, exc_info=True)
+            return None
+        if (record is None or record.key != key
+                or record.state is not RecordState.COMPLETED):
+            return None
+        done = self._decode(record.result)
+        if done is None:
+            return None
+        return dataclasses.replace(done, output=(
+            f"[ALREADY DONE] {done.agent_id or done.task_id} ran this task successfully earlier in "
+            f"this session; its result follows. Use it instead of spawning the same task again.\n"
+            f"{done.output}"))
+
+    def remember(self, contract: SubagentContract, result: SubagentResult) -> None:
+        """Cache a finished result under its full contract (successes only)."""
+        if result.success and contract.cache:
+            self.cache.set(contract, result)
+
+    def record_success(self, contract: SubagentContract, result: SubagentResult) -> None:
+        """Record a successful result in the session duplicate ledger."""
+        if not (result.success and contract.cache):
+            return
+        guard, key = self._ledger(contract)
+        try:
+            guard.run(key, key, lambda _key: result)
+        except Exception:
+            logger.debug("Duplicate ledger write failed for %s", contract.name, exc_info=True)
 
 
 class OrchestratorMetrics:
@@ -388,9 +497,12 @@ class SubagentOrchestrator:
         agent_runtime: Any = None,
         store: Any = None,
         telemetry: Any = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
         self.parent = parent_agent
         self.config = config or (getattr(parent_agent, "config", None) if parent_agent else WispConfig())
+        # Backoff sleep seam (one retry engine below); production uses asyncio.sleep.
+        self._sleep = sleep
         _explicit_ws = (
             workspace
             or (Path(self.config.workspace).resolve() if self.config.workspace else None)
@@ -416,7 +528,10 @@ class SubagentOrchestrator:
 
         # Composed subsystems
         self._budget = BudgetTracker()
-        self._cache = ResultCache()
+        # Derive store from parent_agent if not explicitly provided
+        _store = store or (getattr(parent_agent, "store", None) if parent_agent else None)
+        self._reuse = ResultAuthority(_store)
+        self._cache = self._reuse.cache
         self._telemetry = OrchestratorMetrics()
         self._persistence = Persistence(self.workspace / ".wisp" / "subagent_results.jsonl")
         self._worktree_mgr = WorktreeManager(self.workspace)
@@ -427,8 +542,6 @@ class SubagentOrchestrator:
         self._worktree_fallback_warned: bool = False
         # One-shot orphan sweep guard — crashed runs used to leak worktrees forever.
         self._orphans_reaped: bool = False
-        # Derive store from parent_agent if not explicitly provided
-        _store = store or (getattr(parent_agent, "store", None) if parent_agent else None)
         self._runner = SubagentRunner(self.config, self.workspace, store=_store, tool_executor=tool_executor, agent_runtime=agent_runtime)
 
         # Config-driven limits
@@ -449,13 +562,12 @@ class SubagentOrchestrator:
         self._live_tasks: set[asyncio.Task[Any]] = set()
         # One durable record per child (design S1); set by the composition root.
         self.agent_registry: agent_records.AgentRegistry | None = None
-        # Design S2: spawns per top-level session, and the tasks that already succeeded in it.
-        # In-process, keyed by the root session id ("" outside a turn); both bounded.
+        # Design S2: spawns per top-level session, keyed by the root session id ("" outside a turn).
+        # The duplicate ledger lives in `self._reuse` (ResultAuthority).
         configured = getattr(self.config, "max_spawns_per_session", None)
         self._max_spawns = configured if isinstance(configured, int) and not isinstance(configured, bool) \
             and configured > 0 else 64
         self._spawns: dict[str, int] = {}
-        self._succeeded: dict[tuple[str, str, str], SubagentResult] = {}
 
     def _spawn_tracked(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coro)
@@ -832,26 +944,12 @@ class SubagentOrchestrator:
             except Exception:
                 logger.debug("Orphan worktree reap failed", exc_info=True)
 
-        # ── Cache check ────────────────────────────────────────────────
+        # ── Result reuse: contract cache, then the session duplicate ledger ──
         contract._cache_context = self._cache_namespace
-        cached = self._cache.get(contract) if contract.cache else None
-        if cached is not None:
-            await self._fire_subagent_hook("subagent_complete", contract, cached)
-            return cached
-
-        # ── Duplicate guard (design S2) ────────────────────────────────
-        # A caller that opts out of reuse (`cache=False`: a graph's correction run) or asks for
-        # independent samples (a vote) gets a fresh run.
-        independent = (not contract.cache
-                       or bool((getattr(contract, "metadata", None) or {}).get("_independent")))
-        done = None if independent else self._succeeded.get(self._task_key(contract))
-        if done is not None:
-            again = dataclasses.replace(done, output=(
-                f"[ALREADY DONE] {done.agent_id or done.task_id} ran this task successfully earlier in "
-                f"this session; its result follows. Use it instead of spawning the same task again.\n"
-                f"{done.output}"))
-            await self._fire_subagent_hook("subagent_complete", contract, again)
-            return again
+        replayed = self._reuse.replay(contract)
+        if replayed is not None:
+            await self._fire_subagent_hook("subagent_complete", contract, replayed)
+            return replayed
 
         # ── Token budget check (admission gate) ────────────────────────
         # Refuse when exhausted OR when the remaining headroom cannot
@@ -1025,8 +1123,7 @@ class SubagentOrchestrator:
             # ── Post-run bookkeeping ───────────────────────────────────
             # Only successes are cached: replaying a failure/timeout as a
             # short-circuited "complete" result defeats retries.
-            if result.success and contract.cache:
-                self._cache.set(contract, result)
+            self._reuse.remember(contract, result)
             self._persistence.save(contract, result)
             self._budget.record(result.tokens_used)
             self._telemetry.record(contract.model or self.config.model or "unknown", result)
@@ -1054,14 +1151,12 @@ class SubagentOrchestrator:
                 result.output = f"{result.output}\n{note}" if result.output else note
             if result is own:
                 result.agent_id = record.agent_id
-                if result.success and contract.cache:
-                    self._succeeded[self._task_key(contract)] = result
-                    self._bound(self._succeeded)
                 if result.success:
                     used = self._spawns.get(session, 0)
                     if used * 4 >= self._max_spawns * 3:
                         result.output = (f"{result.output}\n[spawns: {used} of {self._max_spawns} used this "
                                          f"session]")
+                    self._reuse.record_success(contract, result)
             return result
         except BaseException as exc:
             if started and not finished and self.agent_registry is not None:
@@ -1180,6 +1275,67 @@ class SubagentOrchestrator:
         except Exception:
             pass
 
+    async def _run_attempts(
+        self,
+        contract: SubagentContract,
+        *,
+        max_retries: int,
+        backoff: Callable[[int], float],
+        stop: Callable[[SubagentResult, str, SubagentContract], SubagentResult | None],
+        log_retry: Callable[[int, int, float, SubagentResult, str], None],
+        emit_contract: Callable[[SubagentContract, SubagentContract], SubagentContract],
+        on_exhausted: Callable[[SubagentResult, str], SubagentResult],
+        on_crash_retry: Callable[[int, int, float, Exception], None] | None = None,
+        on_crash_exhausted: Callable[[Exception], SubagentResult] | None = None,
+    ) -> SubagentResult:
+        """The one attempt loop: shared logical budget, stamping, backoff, logs.
+
+        `count` is logical executions consumed so far (inherited from
+        `contract.retry_count`); `n` counts retries already taken and picks the
+        backoff. Each attempt runs with `count`, its result is stamped with what
+        inner layers consumed, and the next count derives from the stamped result
+        (G1E §5/§6). A site supplies only what differs: when to stop, the backoff
+        curve, log text, which contract the retry event carries and what
+        exhaustion returns. `on_crash_retry`/`on_crash_exhausted` opt the site into
+        catching exceptions from an attempt (no retry event, same backoff curve).
+        """
+        count = contract.retry_count
+        n = 0
+        while True:
+            attempt_contract = contract if n == 0 else self._with_count(contract, count)
+            attempt_no = n
+            exhausted_error: str | None = None
+            try:
+                result = await self.run(attempt_contract)
+                result.retry_count = max(result.retry_count, attempt_contract.retry_count)
+                last_error = result.error or "subagent failed"
+                terminal = stop(result, last_error, attempt_contract)
+                if terminal is not None:
+                    return terminal
+                count = max(count, result.retry_count) + 1
+                if count > max_retries:
+                    exhausted_error = last_error
+                else:
+                    backoff_s = backoff(attempt_no)
+                    n += 1
+                    log_retry(n, max_retries + 1, backoff_s, result, last_error)
+                    await self._emit_retry(
+                        emit_contract(contract, attempt_contract), n, backoff_s)
+                    await self._sleep(backoff_s)
+            except Exception as exc:
+                if on_crash_retry is None or on_crash_exhausted is None:
+                    raise
+                last_error = str(exc)
+                count = max(count, 0) + 1
+                if count > max_retries:
+                    return on_crash_exhausted(exc)
+                backoff_s = backoff(attempt_no)
+                n += 1
+                on_crash_retry(n, max_retries + 1, backoff_s, exc)
+                await self._sleep(backoff_s)
+            if exhausted_error is not None:
+                return on_exhausted(result, exhausted_error)
+
     async def run_parallel(
         self,
         contracts: list[SubagentContract],
@@ -1231,16 +1387,8 @@ class SubagentOrchestrator:
                 # (no hidden multiplier); each re-execution requires
                 # side-effect safety. Next count derives from the stamped
                 # result so inner-layer consumption is observed (G1E §6).
-                max_budget = min(contract.max_retries, MAX_SUBAGENT_RETRIES)
-                count = contract.retry_count
-                n = 0
-                while True:
-                    attempt_contract = (
-                        contract if n == 0
-                        else self._with_count(contract, count))
-                    result = await self.run(attempt_contract)
-                    result.retry_count = max(result.retry_count,
-                                             attempt_contract.retry_count)
+                def _stop(result: SubagentResult, _last_error: str,
+                          attempt_contract: SubagentContract) -> SubagentResult | None:
                     if result.success or not self._is_transient(result.error):
                         return result
                     if self._is_denial(result.error):
@@ -1256,19 +1404,24 @@ class SubagentOrchestrator:
                             "unsafe (shared-workspace mutations); operator "
                             "retry required", contract.name)
                         return result
-                    count = max(count, result.retry_count) + 1
-                    if count > max_budget:
-                        return result
-                    backoff = min(2 ** (n + 1), 6)
-                    n += 1
+                    return None
+
+                def _log_retry(n: int, total: int, backoff: float,
+                               result: SubagentResult, _last_error: str) -> None:
                     logger.warning(
                         "Subagent %s transient failure (attempt %d/%d): %s — retrying in %ds",
-                        contract.name, n, max_budget + 1,
-                        (result.error or "")[:120], backoff,
+                        contract.name, n, total, (result.error or "")[:120], backoff,
                     )
-                    await self._emit_retry(contract, n, backoff)
-                    await asyncio.sleep(backoff)
-                return result
+
+                return await self._run_attempts(
+                    contract,
+                    max_retries=min(contract.max_retries, MAX_SUBAGENT_RETRIES),
+                    backoff=lambda prior: min(2 ** (prior + 1), 6),
+                    stop=_stop,
+                    log_retry=_log_retry,
+                    emit_contract=lambda base, _attempt: base,
+                    on_exhausted=lambda result, _last_error: result,
+                )
 
         async def _guarded(contract: SubagentContract) -> SubagentResult:
             result = await _attempt(contract)
@@ -1572,10 +1725,6 @@ class SubagentOrchestrator:
             iterations=own.iterations_used, files_changed=own.files_changed or (), worktree=isolated)
 
     @staticmethod
-    def _task_key(contract: SubagentContract) -> tuple[str, str, str]:
-        return (_exec_ctx.root_session_id.get() or "", contract.role, " ".join(str(contract.task).lower().split()))
-
-    @staticmethod
     def _bound(table: dict[Any, Any], cap: int = 1000) -> None:
         while len(table) > cap:
             table.pop(next(iter(table)))
@@ -1706,93 +1855,83 @@ class SubagentOrchestrator:
         requires side-effect safety (§21).
         """
         max_retries = min(contract.max_retries, MAX_SUBAGENT_RETRIES)
-        last_error = ""
-        # count = logical executions consumed so far (starts at the inherited
-        # count). Each iteration runs with `count`; the result comes back
-        # stamped with what run() itself consumed, so the next iteration
-        # continues from result.retry_count + 1 — inner-layer consumption is
-        # observed, never re-minted (G1E §6). Total executions <= 1 + max.
-        count = contract.retry_count
-        n = 0
-        while True:
-            attempt_contract = (
-                contract if n == 0
-                else self._with_count(contract, count))
-            try:
-                result = await self.run(attempt_contract)
-                result.retry_count = max(result.retry_count,
-                                         attempt_contract.retry_count)
-                if result.success:
-                    return result
-                last_error = result.error or "subagent failed"
-                # A refusal (depth, role, contract, budget) is the same on every attempt.
-                if result.refusal_reason:
-                    return result
-                # Don't retry on timeouts — the model is too slow or unreachable
-                if result.timed_out:
-                    logger.warning(
-                        "Subagent %s timed out after %.1fs — not retrying (model too slow)",
-                        contract.name, result.elapsed_seconds,
-                    )
-                    return result
-                if "timeout" in last_error.lower():
-                    logger.warning("Subagent %s timed out — not retrying", contract.name)
-                    return result
-                # Don't retry authorization denials or cancellations (§17).
-                if self._is_denial(last_error) or "cancell" in last_error.lower():
-                    logger.warning(
-                        "Subagent %s denied/cancelled — not retrying: %s",
-                        contract.name, last_error[:120])
-                    return result
-                # Don't retry on budget exhaustion
-                if "BUDGET EXHAUSTED" in (result.output or "") or "BUDGET" in (last_error or ""):
-                    logger.warning("Subagent %s budget exhausted — not retrying", contract.name)
-                    return result
-                if not self._auto_retry_safe(
-                        attempt_contract, result,
-                        self._effective_isolation(attempt_contract)):
-                    logger.warning(
-                        "Subagent %s failed but re-execution unsafe "
-                        "(shared-workspace mutations); operator retry "
-                        "required: %s", contract.name, last_error[:120])
-                    return result
-                count = max(count, result.retry_count) + 1
-                if count > max_retries:
-                    break
-                backoff = 2 ** n
-                n += 1
+
+        def _stop(result: SubagentResult, last_error: str,
+                  attempt_contract: SubagentContract) -> SubagentResult | None:
+            if result.success:
+                return result
+            # A refusal (depth, role, contract, budget) is the same on every attempt.
+            if result.refusal_reason:
+                return result
+            # Don't retry on timeouts — the model is too slow or unreachable
+            if result.timed_out:
                 logger.warning(
-                    "Subagent %s failed (attempt %d/%d), retrying in %ds: %s",
-                    contract.name, n, max_retries + 1, backoff, last_error,
+                    "Subagent %s timed out after %.1fs — not retrying (model too slow)",
+                    contract.name, result.elapsed_seconds,
                 )
-                await self._emit_retry(attempt_contract, n, backoff)
-                await asyncio.sleep(backoff)
-            except Exception as exc:
-                last_error = str(exc)
-                count = max(count, 0) + 1
-                if count <= max_retries:
-                    backoff = 2 ** n
-                    n += 1
-                    logger.warning(
-                        "Subagent %s crashed (attempt %d/%d), retrying in %ds: %s",
-                        contract.name, n, max_retries + 1, backoff, last_error,
-                    )
-                    await asyncio.sleep(backoff)
-                else:
-                    logger.error("Subagent %s crashed: %s", contract.name, exc, exc_info=True)
-                    return SubagentResult(
-                        task_id=contract.name,
-                        success=False,
-                        output=f"[CRASHED after {max_retries + 1} attempts: {exc}]",
-                        error=str(exc),
-                        elapsed_seconds=0.0,
-                    )
-        return SubagentResult(
-            task_id=contract.name,
-            success=False,
-            output=f"[FAILED after {max_retries + 1} attempts: {last_error}]",
-            error=last_error,
-            elapsed_seconds=0.0,
+                return result
+            if "timeout" in last_error.lower():
+                logger.warning("Subagent %s timed out — not retrying", contract.name)
+                return result
+            # Don't retry authorization denials or cancellations (§17).
+            if self._is_denial(last_error) or "cancell" in last_error.lower():
+                logger.warning(
+                    "Subagent %s denied/cancelled — not retrying: %s",
+                    contract.name, last_error[:120])
+                return result
+            # Don't retry on budget exhaustion
+            if "BUDGET EXHAUSTED" in (result.output or "") or "BUDGET" in (last_error or ""):
+                logger.warning("Subagent %s budget exhausted — not retrying", contract.name)
+                return result
+            if not self._auto_retry_safe(
+                    attempt_contract, result,
+                    self._effective_isolation(attempt_contract)):
+                logger.warning(
+                    "Subagent %s failed but re-execution unsafe "
+                    "(shared-workspace mutations); operator retry "
+                    "required: %s", contract.name, last_error[:120])
+                return result
+            return None
+
+        def _log_retry(n: int, total: int, backoff: float,
+                       _result: SubagentResult, last_error: str) -> None:
+            logger.warning(
+                "Subagent %s failed (attempt %d/%d), retrying in %ds: %s",
+                contract.name, n, total, backoff, last_error,
+            )
+
+        def _log_crash(n: int, total: int, backoff: float, exc: Exception) -> None:
+            logger.warning(
+                "Subagent %s crashed (attempt %d/%d), retrying in %ds: %s",
+                contract.name, n, total, backoff, str(exc),
+            )
+
+        def _crash_exhausted(exc: Exception) -> SubagentResult:
+            logger.error("Subagent %s crashed: %s", contract.name, exc, exc_info=True)
+            return SubagentResult(
+                task_id=contract.name,
+                success=False,
+                output=f"[CRASHED after {max_retries + 1} attempts: {exc}]",
+                error=str(exc),
+                elapsed_seconds=0.0,
+            )
+
+        return await self._run_attempts(
+            contract,
+            max_retries=max_retries,
+            backoff=lambda prior: 2 ** prior,
+            stop=_stop,
+            log_retry=_log_retry,
+            emit_contract=lambda _base, attempt: attempt,
+            on_exhausted=lambda _result, last_error: SubagentResult(
+                task_id=contract.name,
+                success=False,
+                output=f"[FAILED after {max_retries + 1} attempts: {last_error}]",
+                error=last_error,
+                elapsed_seconds=0.0,
+            ),
+            on_crash_retry=_log_crash,
+            on_crash_exhausted=_crash_exhausted,
         )
 
     async def spawn_with_guards(
