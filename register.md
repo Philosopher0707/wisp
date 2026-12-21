@@ -45,10 +45,10 @@
 | `UnknownModel` | `CostError` | guard | turn | `wisp/runtime/cost.py:54` | 1 | `wisp/runtime/cost.py:159` | `wisp/runtime/cost.py:183` | — |
 | `UsageError` | `Exception` | guard | cli | `wisp/review/cli.py:28` | 9 | `wisp/review/cli.py:45` | `wisp/review/cli.py:143`, `wisp/review/cli.py:152`, `wisp/review/cli.py:204` | — |
 | `RulesError` | `ValueError` | guard | cli | `wisp/review/rules.py:28` | 3 | `wisp/review/rules.py:63` | `wisp/review/cli.py:152` | — |
-| `IdempotencyError` | `RuntimeError` | guard | tool | `wisp/runtime/idempotency.py:69` | 3 | `wisp/runtime/idempotency.py:315` | — | — |
-| `KeyReuse` | `IdempotencyError` | guard | tool | `wisp/runtime/idempotency.py:75` | 1 | `wisp/runtime/idempotency.py:382` | — | — |
-| `UnstableKey` | `IdempotencyError` | guard | tool | `wisp/runtime/idempotency.py:90` | 1 | `wisp/runtime/idempotency.py:412` | — | — |
-| `StoreUnavailable` | `IdempotencyError` | guard | tool | `wisp/runtime/idempotency.py:111` | 1 | `wisp/runtime/idempotency.py:373` | — | — |
+| `IdempotencyError` | `RuntimeError` | guard | tool | `wisp/runtime/idempotency.py:69` | 3 | `wisp/runtime/idempotency.py:317` | — | — |
+| `KeyReuse` | `IdempotencyError` | guard | tool | `wisp/runtime/idempotency.py:75` | 1 | `wisp/runtime/idempotency.py:384` | — | — |
+| `UnstableKey` | `IdempotencyError` | guard | tool | `wisp/runtime/idempotency.py:90` | 1 | `wisp/runtime/idempotency.py:414` | — | — |
+| `StoreUnavailable` | `IdempotencyError` | guard | tool | `wisp/runtime/idempotency.py:111` | 1 | `wisp/runtime/idempotency.py:375` | — | — |
 | `RedactionPointError` | `RuntimeError` | guard | observe | `wisp/runtime/redaction.py:69` | 1 | `wisp/runtime/redaction.py:98` | — | — |
 | `GrowthBudgetExceeded` | `RuntimeError` | guard | plan | `wisp/core/task_graph.py:600` | 2 | `wisp/core/task_graph.py:620` | — | — |
 | `TrustViolation` | `RuntimeError` | guard | context | `wisp/core/context_trust.py:95` | 1 | `wisp/core/context_trust.py:287` | — | — |

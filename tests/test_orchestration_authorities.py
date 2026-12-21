@@ -8,8 +8,8 @@ observe the exact backoff sequence without waiting for it.
 
 The reuse authority owns both halves of result reuse: the contract cache
 (`ResultCache`, TTL) and the session duplicate ledger, which is recorded
-through `IdempotencyGuard` + `key_for` — on the durable store when the
-orchestrator was given one, otherwise an in-memory store capped at 1000.
+through `IdempotencyGuard` + `key_for` — in a process-local in-memory store
+capped at 1000.
 """
 
 from __future__ import annotations
@@ -303,31 +303,7 @@ class TestResultReuseAuthority:
         assert o.get_cache_stats()["size"] == 0
 
     @pytest.mark.asyncio
-    async def test_durable_ledger_replays_across_orchestrators(self, tmp_path):
-        from wisp.tools.context import root_session_id
-
-        store = UnifiedStore(tmp_path / "wisp.db")
-        o1 = _orch(tmp_path, store=store)
-        fake1, calls1 = self._runner([lambda c: _ok(c.name, "DURABLE")])
-        o1._runner.run = fake1  # type: ignore[method-assign]
-
-        tok = root_session_id.set("s-durable")
-        try:
-            r1 = await o1.run(_contract(name="a", task="durable dup", cache=True))
-
-            o2 = _orch(tmp_path, store=store)
-            fake2, calls2 = self._runner([])
-            o2._runner.run = fake2  # type: ignore[method-assign]
-            r2 = await o2.run(_contract(name="b", task="durable dup", cache=True))
-        finally:
-            root_session_id.reset(tok)
-
-        assert calls1 == ["durable dup"] and calls2 == []
-        assert "ALREADY DONE" in r2.output and "DURABLE" in r2.output
-        assert r2.agent_id == r1.agent_id
-
-    @pytest.mark.asyncio
-    async def test_durable_ledger_stays_in_process_without_a_session(self, tmp_path):
+    async def test_shared_store_does_not_carry_the_ledger_across_orchestrators(self, tmp_path):
         from wisp.tools.context import root_session_id
 
         store = UnifiedStore(tmp_path / "wisp.db")
@@ -335,39 +311,67 @@ class TestResultReuseAuthority:
         fake1, calls1 = self._runner([lambda c: _ok(c.name, "ONE")])
         o1._runner.run = fake1  # type: ignore[method-assign]
 
-        tok = root_session_id.set("")
+        tok = root_session_id.set("s-shared")
         try:
-            r1 = await o1.run(_contract(name="a", task="no session dup", cache=True))
+            r1 = await o1.run(_contract(name="a", task="shared store dup", cache=True))
             o2 = _orch(tmp_path, store=store)
             fake2, calls2 = self._runner([lambda c: _ok(c.name, "TWO")])
             o2._runner.run = fake2  # type: ignore[method-assign]
-            r2 = await o2.run(_contract(name="b", task="no session dup", cache=True))
+            r2 = await o2.run(_contract(name="b", task="shared store dup", cache=True))
         finally:
             root_session_id.reset(tok)
 
-        assert calls1 == ["no session dup"] and calls2 == ["no session dup"]
+        assert calls1 == ["shared store dup"] and calls2 == ["shared store dup"]
         assert r1.output == "ONE" and r2.output == "TWO"
         assert "ALREADY DONE" not in r2.output
 
     @pytest.mark.asyncio
-    async def test_durable_ledger_does_not_remember_failures(self, tmp_path):
-        from wisp.tools.context import root_session_id
+    async def test_independent_samples_do_not_enter_the_ledger(self, tmp_path):
+        o = _orch(tmp_path)
+        fake, calls = self._runner([
+            lambda c: _ok(c.name, "FIRST"),
+            lambda c: _ok(c.name, "VOTE"),
+        ])
+        o._runner.run = fake  # type: ignore[method-assign]
 
-        store = UnifiedStore(tmp_path / "wisp.db")
-        o1 = _orch(tmp_path, store=store)
-        fake1, _ = self._runner([lambda c: _fail(c.name, "boom")])
-        o1._runner.run = fake1  # type: ignore[method-assign]
-        tok = root_session_id.set("s-durable-fail")
-        try:
-            await o1.run(_contract(name="a", task="retry after fail", cache=True))
-            o2 = _orch(tmp_path, store=store)
-            fake2, calls2 = self._runner([lambda c: _ok(c.name, "OK")])
-            o2._runner.run = fake2  # type: ignore[method-assign]
-            r = await o2.run(_contract(name="b", task="retry after fail", cache=True))
-        finally:
-            root_session_id.reset(tok)
-        assert calls2 == ["retry after fail"]
-        assert r.success and r.output == "OK" and "ALREADY DONE" not in r.output
+        r1 = await o.run(_contract(name="a", task="vote task", cache=True))
+        rv = await o.run(_contract(name="b", task="vote task", cache=True,
+                                   metadata={"_independent": True}))
+        r3 = await o.run(_contract(name="c", task="vote task", cache=True))
+
+        assert len(calls) == 2
+        assert r1.output == "FIRST" and rv.output == "VOTE"
+        assert "ALREADY DONE" in r3.output and "FIRST" in r3.output
+
+        o2 = _orch(tmp_path)
+        fake2, calls2 = self._runner([
+            lambda c: _ok(c.name, "SAMPLE"),
+            lambda c: _ok(c.name, "CANONICAL"),
+        ])
+        o2._runner.run = fake2  # type: ignore[method-assign]
+        sample = await o2.run(_contract(name="v", task="vote only", cache=True,
+                                        metadata={"_independent": True}))
+        canonical = await o2.run(_contract(name="n", task="vote only", cache=True))
+        assert len(calls2) == 2
+        assert sample.output == "SAMPLE" and canonical.output == "CANONICAL"
+        assert "ALREADY DONE" not in canonical.output
+
+    @pytest.mark.asyncio
+    async def test_broken_ledger_fails_open(self, tmp_path):
+        class _BrokenGuard:
+            def find(self, fingerprint):
+                raise RuntimeError("store down")
+
+            def run(self, key, fingerprint, effect):
+                raise RuntimeError("store down")
+
+        o = _orch(tmp_path)
+        o._reuse._memory_guard = _BrokenGuard()  # type: ignore[assignment]
+        fake, calls = self._runner([lambda c: _ok(c.name, "OK")])
+        o._runner.run = fake  # type: ignore[method-assign]
+
+        r = await o.run(_contract(name="a", task="broken ledger", cache=True))
+        assert r.success and r.output == "OK" and calls == ["broken ledger"]
 
     @pytest.mark.asyncio
     async def test_concurrent_duplicates_both_run(self, tmp_path):
@@ -447,6 +451,11 @@ class TestGuardOptIns:
         # The evicted key is free again, not a stale conflict.
         rec, created = store.begin("k1", "fp1")
         assert created and rec.key == "k1"
+
+    def test_memory_store_rejects_non_positive_cap(self):
+        for bad in (0, -1):
+            with pytest.raises(ValueError, match="max_records"):
+                InMemoryStore(max_records=bad)
 
     def test_key_for_is_stable_and_distinguishes_identity(self):
         k1 = key_for("subagent", {"session": "s1", "role": "coder", "task": "same task"})

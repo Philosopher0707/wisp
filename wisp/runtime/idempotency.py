@@ -202,6 +202,8 @@ class InMemoryStore:
 
     def __init__(self, clock: Clock | None = None,
                  max_records: int | None = None) -> None:
+        if max_records is not None and max_records < 1:
+            raise ValueError("max_records must be >= 1")
         # A clock, never a direct wall-clock read: `started_at` is a fact about the
         # run, and a fact read from the host's clock differs between a run and its
         # replay. See `wisp/runtime/clock.py`.

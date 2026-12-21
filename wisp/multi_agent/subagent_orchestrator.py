@@ -26,7 +26,6 @@ from typing import Any, AsyncIterator, Optional
 from wisp.config import WispConfig
 from wisp.core.contracts import ToolRisk, risk_for_tool
 from wisp.core.recovery import is_systemic_text
-from wisp.infra.store import UnifiedStore
 
 from ._runner import SubagentRunner
 from ._worktree_manager import WorktreeManager
@@ -42,7 +41,6 @@ from wisp.runtime.idempotency import (
     OnDuplicate,
     OutagePolicy,
     RecordState,
-    SqliteStore,
     key_for,
 )
 
@@ -325,45 +323,17 @@ class ResultAuthority:
     duplicate ledger answers a spawn whose role and normalized task already
     *succeeded* in this session, recorded through ``IdempotencyGuard`` under
     ``key_for("subagent", ...)`` so both identities derive from the one canonical
-    key: the workspace's durable store when the orchestrator has one, a bounded
-    in-memory store otherwise. Failures are never recorded.
+    key: a bounded in-memory store scoped to the process. Failures are never
+    recorded.
     """
 
-    def __init__(self, store: Any = None) -> None:
+    def __init__(self) -> None:
         self.cache = ResultCache()
         self._memory_guard = IdempotencyGuard(
             InMemoryStore(max_records=1000),
             on_outage=OutagePolicy.FAIL_OPEN,
             on_duplicate=OnDuplicate.RUN,
         )
-        # The durable ledger only answers a real session id: "" means no turn is
-        # running, and persisting that would replay one process's result in another.
-        self._durable_guard: IdempotencyGuard | None = None
-        if isinstance(store, UnifiedStore):
-            self._durable_guard = IdempotencyGuard(
-                SqliteStore(store),
-                on_outage=OutagePolicy.FAIL_OPEN,
-                on_duplicate=OnDuplicate.RUN,
-                # A durable store JSON-round-trips the result; the in-memory
-                # ledger keeps the object reference, exactly as the cache does.
-                redact=self._encode,
-            )
-
-    @staticmethod
-    def _encode(result: SubagentResult) -> dict[str, Any]:
-        return {f.name: getattr(result, f.name) for f in dataclasses.fields(result)}
-
-    @staticmethod
-    def _decode(raw: Any) -> SubagentResult | None:
-        if isinstance(raw, SubagentResult):
-            return raw
-        if not isinstance(raw, dict):
-            return None
-        names = {f.name for f in dataclasses.fields(SubagentResult)}
-        try:
-            return SubagentResult(**{k: v for k, v in raw.items() if k in names})
-        except Exception:
-            return None
 
     @staticmethod
     def _task_key(contract: SubagentContract, session: str) -> str:
@@ -372,10 +342,7 @@ class ResultAuthority:
 
     def _ledger(self, contract: SubagentContract) -> tuple[IdempotencyGuard, str]:
         session = _exec_ctx.root_session_id.get() or ""
-        key = self._task_key(contract, session)
-        if session and self._durable_guard is not None:
-            return self._durable_guard, key
-        return self._memory_guard, key
+        return self._memory_guard, self._task_key(contract, session)
 
     def replay(self, contract: SubagentContract) -> SubagentResult | None:
         if contract.cache:
@@ -396,8 +363,8 @@ class ResultAuthority:
         if (record is None or record.key != key
                 or record.state is not RecordState.COMPLETED):
             return None
-        done = self._decode(record.result)
-        if done is None:
+        done = record.result
+        if not isinstance(done, SubagentResult):
             return None
         return dataclasses.replace(done, output=(
             f"[ALREADY DONE] {done.agent_id or done.task_id} ran this task successfully earlier in "
@@ -412,6 +379,8 @@ class ResultAuthority:
     def record_success(self, contract: SubagentContract, result: SubagentResult) -> None:
         """Record a successful result in the session duplicate ledger."""
         if not (result.success and contract.cache):
+            return
+        if (getattr(contract, "metadata", None) or {}).get("_independent"):
             return
         guard, key = self._ledger(contract)
         try:
@@ -530,7 +499,7 @@ class SubagentOrchestrator:
         self._budget = BudgetTracker()
         # Derive store from parent_agent if not explicitly provided
         _store = store or (getattr(parent_agent, "store", None) if parent_agent else None)
-        self._reuse = ResultAuthority(_store)
+        self._reuse = ResultAuthority()
         self._cache = self._reuse.cache
         self._telemetry = OrchestratorMetrics()
         self._persistence = Persistence(self.workspace / ".wisp" / "subagent_results.jsonl")
