@@ -53,8 +53,8 @@ from wisp.tool_executor import ToolExecutor  # noqa: E402
 #: digest is the statement. Recomputed and compared at HEAD and after the fix.
 #:
 #: Re-pinned after 32a0b20, which deliberately added the truncated-arguments check
-#: between the write_file salvage and the validation `Try`. `ast.dump` differs
-#: between Python versions, so the digest is CI's: Python 3.12.
+#: `ast.dump` omits empty fields by default starting in 3.13; `show_empty=True` keeps the canonical
+#: form byte-identical to Python 3.12, so the digest is pinned once for both.
 SURROUNDING_AST_SHA256 = (
     "df9cf0e42253e56e6cc492a28b8708682f324dc0e98f78ec0d16725665046e8a")
 
@@ -217,6 +217,8 @@ def _ast_without_validation(source: str) -> str:
                         and any(a.name == "jsonschema" for a in inner.names)
                         for inner in ast.walk(node)))
     f.body = [s for s in f.body if not is_validation_block(s)]
+    if sys.version_info >= (3, 13):
+        return ast.dump(f, annotate_fields=True, include_attributes=False, show_empty=True)
     return ast.dump(f, annotate_fields=True, include_attributes=False)
 
 

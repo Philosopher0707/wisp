@@ -172,6 +172,9 @@ MODES = ["unicode", "ascii", "accessible", "minimal"]
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("scenario", sorted(SCENARIOS))
 def test_golden_transcript(scenario: str, mode: str) -> None:
+    if scenario == "tools_diff" and mode in ("unicode", "ascii"):
+        pytest.importorskip("diff_match_patch",
+                            reason="tools_diff goldens pin word-level diff rendering")
     from wisp.terminal_width import OutputMode
 
     rendered = _render_sequence(SCENARIOS[scenario](), OutputMode(mode))

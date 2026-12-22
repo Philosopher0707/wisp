@@ -14,6 +14,12 @@ import pytest
 import wisp.__main__ as cli
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_home(monkeypatch, tmp_path):
+    """main() loads ~/.config/wisp/.env into os.environ; never read the developer's real file."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
 @pytest.mark.parametrize("word", ["server", "tui", "acp"])
 def test_a_removed_subcommand_is_refused_and_no_turn_starts(word, monkeypatch, capsys):
     started = []

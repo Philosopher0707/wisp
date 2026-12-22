@@ -160,6 +160,7 @@ def _fill(manager: FakeManager) -> None:
 class TestMonitorScreen:
     @pytest.mark.asyncio
     async def test_roster_and_cycle_and_quit(self) -> None:
+        pytest.importorskip("textual")
         from textual.widgets import DataTable
 
         from wisp.repl.subagent_monitor import SubagentMonitorApp
@@ -181,6 +182,7 @@ class TestMonitorScreen:
 
     @pytest.mark.asyncio
     async def test_cancel_key_calls_manager(self) -> None:
+        pytest.importorskip("textual")
         from wisp.repl.subagent_monitor import SubagentMonitorApp
 
         mgr = FakeManager()
@@ -196,6 +198,7 @@ class TestMonitorScreen:
 
     @pytest.mark.asyncio
     async def test_live_tail_appends_without_manager(self) -> None:
+        pytest.importorskip("textual")
         from textual.widgets import RichLog
 
         from wisp.repl.subagent_monitor import SubagentMonitorApp
@@ -241,6 +244,7 @@ class TestBridge:
             "The worker monitor needs an interactive terminal.")
 
     def test_suspend_buffers_and_drain_replays_in_order(self, monkeypatch) -> None:
+        pytest.importorskip("textual")
         import wisp.repl.subagent_monitor as screens_mod
         from wisp.transport.cli import CLITransport
 

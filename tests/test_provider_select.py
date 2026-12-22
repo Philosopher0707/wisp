@@ -322,12 +322,13 @@ class TestModelCommandProviderAware:
 class TestPersistEnvHelpers:
     def test_upsert_annotations_resolve(self):
         """F1 residue: the pathlib annotation must resolve at module scope."""
+        import pathlib
         import typing
 
         from wisp.provider_select import _upsert_env_file
 
         hints = typing.get_type_hints(_upsert_env_file)
-        assert hints["path"].__module__ == "pathlib"
+        assert hints["path"] is pathlib.Path
 
     def test_persist_env_writes_only_the_operators_env_file(self, tmp_path, monkeypatch):
         """End-to-end: ~/.config/wisp/.env gets prefs+keys; the workspace gets no .env.

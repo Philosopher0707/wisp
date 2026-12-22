@@ -7,6 +7,12 @@ import pytest
 from unittest.mock import patch
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_home(monkeypatch, tmp_path):
+    """main() loads ~/.config/wisp/.env into os.environ; never read the developer's real file."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
 class TestMainDelegatesToEntry:
     """main() delegates run/repl to entry.run_mode."""
 

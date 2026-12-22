@@ -67,7 +67,7 @@
 | `SearchReplaceError` | `ValueError` | fault | tool | `wisp/core/mutator/search_replace.py:38` | 3 | `wisp/core/mutator/search_replace.py:59` | — | — |
 | `JsonExtractionError` | `RuntimeError` | fault | provider | `wisp/structured_output.py:28` | 3 | `wisp/structured_output.py:160` | — | — |
 | `DockerUnavailable` | `RuntimeError` | fault | bench | `wisp/benchmark/adapters/docker_backend.py:35` | 4 | `wisp/benchmark/adapters/docker_backend.py:47` | `wisp/benchmark/adapters/docker_backend.py:74`, `wisp/benchmark/adapters/docker_backend.py:111` | — |
-| `TierUnavailable` | `Exception` | recoverable | tool | `wisp/sandbox/__init__.py:54` | 3 | `wisp/sandbox/__init__.py:457` | `wisp/sandbox/router.py:334` | — |
+| `TierUnavailable` | `Exception` | recoverable | tool | `wisp/sandbox/__init__.py:55` | 3 | `wisp/sandbox/__init__.py:458` | `wisp/sandbox/router.py:334` | — |
 | `ExportRefused` | `Exception` | fault | observe | `wisp/trace/otlp.py:24` | 1 | `wisp/trace/otlp.py:50` | — | — |
 | `AclError` | `ValueError` | fault | net | `wisp_net/acl.py:30` | 9 | `wisp_net/acl.py:38` | `wisp_net/sim/config.py:97` | — |
 | `ApprovalError` | `ValueError` | fault | net | `wisp_net/governance/control.py:37` | 4 | `wisp_net/governance/control.py:64` | — | — |

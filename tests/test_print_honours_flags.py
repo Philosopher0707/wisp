@@ -21,6 +21,12 @@ import requests
 import wisp.__main__ as cli
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_home(monkeypatch, tmp_path):
+    """main() loads ~/.config/wisp/.env into os.environ; never read the developer's real file."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
 @pytest.fixture()
 def headless(monkeypatch, tmp_path):
     """Capture what reaches run_headless, and record whether a local server was contacted."""
