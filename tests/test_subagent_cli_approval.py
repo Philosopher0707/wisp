@@ -259,3 +259,107 @@ def test_the_cli_transport_stops_the_spinner_its_approval_started_for_a_subagent
     with pytest.raises(Exception):
         asyncio.run(transport.approve_for_subagent({"name": "edit_file"}))
     assert Spinner.stopped == 2  # also when the person cancels
+
+
+class TestAnAutoAnsweredSessionDoesNotConsumeTheRelay:
+    """A session policy that already answers (auto, block, tool allowed/denied) never reaches the person.
+
+    Live failure: a child in an `a`-approve-all session asked 25 times, each
+    auto-answer printed `↳ subagent 'x' is asking` with no prompt, then the
+    relay refused every later call as "User denied" — a silent hang.
+    """
+
+    @staticmethod
+    def _transport(policy="prompt", allowed=(), denied=(), force=False, autonomous=False):
+        from types import SimpleNamespace
+
+        from wisp.approval_state import ApprovalSessionState, SessionPolicy
+        from wisp.transport.cli import CLITransport
+
+        t = CLITransport.__new__(CLITransport)
+        t.config = SimpleNamespace(autonomous=autonomous)
+        t._approval_state = ApprovalSessionState(
+            session_policy=SessionPolicy(policy),
+            allowed_tools=set(allowed),
+            denied_tools=set(denied),
+        )
+        t._force_approval_mode = force
+        return t
+
+    def test_verdicts_match_approve_without_prompting(self):
+        call = {"name": "edit_file", "arguments": {}}
+        assert self._transport(autonomous=True).auto_approval_verdict(call) is True
+        assert self._transport(policy="auto", force=True).auto_approval_verdict(call) is True
+        assert self._transport(policy="prompt", force=True).auto_approval_verdict(call) is False
+        assert self._transport(policy="block").auto_approval_verdict(call) is False
+        assert self._transport(allowed={"edit_file"}).auto_approval_verdict(call) is True
+        assert self._transport(denied={"edit_file"}).auto_approval_verdict(call) is False
+        assert self._transport().auto_approval_verdict(call) is None
+
+    def test_auto_verdict_skips_host_announce_and_cap(self, capsys):
+        from wisp.multi_agent.approval_relay import ApprovalBroker, MAX_REQUESTS_PER_CHILD
+
+        asked: list = []
+
+        async def host(event):
+            asked.append(event)
+            return True
+
+        broker = ApprovalBroker(host, auto_verdict=lambda event: True)
+        child = broker.for_child("kid")
+
+        async def go():
+            return [await child({"name": "write_file", "arguments": {"path": f"f{i}"}})
+                    for i in range(MAX_REQUESTS_PER_CHILD + 5)]
+
+        assert asyncio.run(go()) == [True] * (MAX_REQUESTS_PER_CHILD + 5)
+        assert asked == []
+        assert capsys.readouterr().err == ""
+
+    def test_auto_deny_also_skips_host_and_announce(self, capsys):
+        from wisp.multi_agent.approval_relay import ApprovalBroker
+
+        async def host(event):
+            raise AssertionError("host must not be asked when session policy denies")
+
+        broker = ApprovalBroker(host, announce=True, auto_verdict=lambda event: False)
+        assert asyncio.run(broker.for_child("kid")({"name": "edit_file", "arguments": {}})) is False
+        assert capsys.readouterr().err == ""
+
+    def test_an_auto_session_child_writes_more_than_the_prompt_cap(self, tmp_path, monkeypatch, capsys):
+        """Through the real CLI wiring: an `a`-approve-all session lets a child make 27 distinct gated calls, silently."""
+        from wisp.composition import CompositionRoot
+        from wisp.config import WispConfig
+        from wisp.multi_agent.approval_relay import MAX_REQUESTS_PER_CHILD
+        from wisp.multi_agent.task import SubagentContract
+        from wisp.providers.factory import ProviderFactory
+        from wisp.providers.mock import MockProvider
+        from wisp.transport.cli import CLITransport
+        import wisp.provider_catalog as pc
+
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        monkeypatch.setattr(pc, "resolve_selection", lambda cfg: SimpleNamespace(
+            status="ok", suggested=None, provider="mock", detail="", model="mock-model", alternatives=[]))
+        calls = [{"function": {"name": "write_file",
+                               "arguments": {"path": f"out{i}.py", "content": "x = 1\n"}}}
+                 for i in range(MAX_REQUESTS_PER_CHILD + 2)]
+        provider = MockProvider(responses=[""] * len(calls) + ["done"], tool_calls=[[c] for c in calls])
+        monkeypatch.setattr(ProviderFactory, "from_config", lambda self, cfg: provider)
+        config = WispConfig().replace(workspace=str(ws), provider="mock", model="mock-model",
+                                      permission_mode="auto_edit", auto_approve=False)
+        root = CompositionRoot(config)
+        transport = CLITransport(root.runtime, config)
+        transport._approval_state.set_auto()
+        root.subagent_orchestrator.set_approval_handler(
+            transport.approve_for_subagent, transport.auto_approval_verdict)
+        contract = SubagentContract(name="writer", task="write 27 files", tools=["write_file"],
+                                    max_iterations=40, timeout_seconds=60)
+        result = asyncio.run(root.subagent_orchestrator.run(contract))
+        assert result.success, result.error
+        assert all((ws / f"out{i}.py").exists() for i in range(len(calls))), \
+            "relay cap silently denied an auto-answered call"
+        assert "is asking" not in capsys.readouterr().err

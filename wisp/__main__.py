@@ -1374,7 +1374,13 @@ def main():
 
         def _do_judge():
             from wisp.judge.cli import run_judge
-            sys.exit(run_judge(rest))
+            argv = list(rest)
+            if rest and rest[0] in ("run", "improve"):
+                if flags_model:
+                    argv += ["--model", flags_model]
+                if flags_provider:
+                    argv += ["--provider", flags_provider]
+            sys.exit(run_judge(argv))
 
         def _do_review():
             from wisp.review.cli import run_review

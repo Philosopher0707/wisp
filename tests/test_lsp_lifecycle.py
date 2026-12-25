@@ -14,6 +14,14 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 
+@pytest.fixture(autouse=True)
+def _reset_global_lsp():
+    """A mocked LSPManager must not survive as the process-wide singleton after its test."""
+    yield
+    from wisp.lsp.manager import shutdown_global_lsp_manager
+    shutdown_global_lsp_manager()
+
+
 class TestGlobalSingleton:
     """get_lsp_manager must return the same instance for the same workspace."""
 

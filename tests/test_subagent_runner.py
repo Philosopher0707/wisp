@@ -499,6 +499,48 @@ class TestRunnerRun:
         assert len(events) >= 2  # start + complete
         assert events[0].event_type == EventKind.TASK_STARTED
         assert events[-1].event_type == EventKind.TASK_COMPLETED
+        assert events[0].payload["prompt"] == contract.task
+        assert events[-1].payload["iterations_used"] == result.iterations_used
+
+    async def test_tool_progress_events_shown_live(self, runner, contract):
+        events = []
+
+        async def cb(event):
+            events.append(event)
+
+        class ProgressCore(FakeCore):
+            async def turn(self, session_dict, task):
+                yield {"type": "tool_call", "name": "read_file",
+                       "arguments": {"filepath": "test.py"}}
+                yield {"type": "tool_result", "name": "read_file",
+                       "result": {"status": "ok", "data": "hello"},
+                       "duration_ms": 12}
+                yield {"type": "tool_call", "name": "run_bash",
+                       "arguments": {"command": "false"}}
+                yield {"type": "tool_result", "name": "run_bash",
+                       "result": {"status": "error", "data": "exit code 1"},
+                       "duration_ms": 30}
+                yield {"type": "content", "text": "done"}
+                yield {"type": "done"}
+
+        with patch("wisp.providers.factory.ProviderFactory") as mock_factory:
+            mock_factory.return_value.from_config.return_value = MagicMock()
+            with patch("wisp.core.engine.WispAgentCore", ProgressCore):
+                result = await runner.run(contract, "/tmp", "prompt",
+                                          progress_callback=cb)
+
+        assert result.success
+        progress = [e for e in events if e.event_type == EventKind.TASK_PROGRESS]
+        assert [p.payload["phase"] for p in progress] == ["call", "result", "call", "result"]
+        assert progress[0].payload["tool"] == "read_file"
+        assert progress[0].payload["args"] == "filepath=test.py"
+        assert progress[1].payload["ok"] is True
+        assert progress[1].payload["preview"] == "hello"
+        assert progress[1].payload["duration_ms"] == 12
+        assert progress[3].payload["ok"] is False
+        assert "exit code 1" in progress[3].payload["preview"]
+        # Every lifecycle event still belongs to this contract's task id.
+        assert {e.task_id for e in events} == {contract.name}
 
     async def test_timeout_completes_with_failed_result(self, config, contract):
         """Inner timeout caught by _run_agent — run() sees normal completion."""

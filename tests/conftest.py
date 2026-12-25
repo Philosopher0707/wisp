@@ -158,6 +158,45 @@ def _dispose_sandbox_containers():
         sandbox_mod.reset_sandbox()
 
 
+@pytest.fixture(autouse=True)
+def _default_output_mode():
+    """Run each test under UNICODE mode and drop any override it leaves behind.
+
+    Tests in several modules call set_output_mode() directly; a module that
+    leaves MINIMAL behind silently strips diff boxes and markers from later
+    tests in the same xdist worker. Others (e.g. fanout digest tests) expect
+    the unicode default without setting it, which previously depended on a
+    leak from an earlier test in the worker.
+    """
+    import wisp.terminal_width as tw
+
+    saved = tw.OUTPUT_MODE
+    tw.OUTPUT_MODE = tw.OutputMode.UNICODE
+    try:
+        yield
+    finally:
+        tw.OUTPUT_MODE = saved
+
+
+@pytest.fixture(autouse=True)
+def _restore_composition_globals():
+    """Uninstall the process-wide patches a CompositionRoot installs.
+
+    Some tests construct a root without calling shutdown(); its sink wrapper
+    and BadgeFilter otherwise leak into later tests in the same worker,
+    changing run_bash output and hiding retry warnings from caplog.
+    """
+    yield
+    import sys
+
+    runner_mod = sys.modules.get("agent.tools.runner")
+    if runner_mod is not None and hasattr(runner_mod, "uninstall_sink"):
+        runner_mod.uninstall_sink()
+    logger_mod = sys.modules.get("agent.logger")
+    if logger_mod is not None and hasattr(logger_mod, "uninstall"):
+        logger_mod.uninstall()
+
+
 @pytest.fixture
 def auto_edit_hard_deny_witness(monkeypatch):
     """Re-impose an AUTO_EDIT hard deny on the four git/gh writes, as a test witness.

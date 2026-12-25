@@ -24,6 +24,10 @@ def _child_config():
     return WispConfig()
 
 
+async def _no_sleep(_seconds: float) -> None:
+    return None
+
+
 # ═══════════════════════════════════════════════════════════════════
 # F1: transient failures (429 / rate limit) retry inside run_parallel
 # ═══════════════════════════════════════════════════════════════════
@@ -31,7 +35,8 @@ def _child_config():
 
 class TestTransientRetry:
     def _orch(self, tmp_path):
-        return SubagentOrchestrator(config=_child_config(), workspace=tmp_path)
+        return SubagentOrchestrator(config=_child_config(), workspace=tmp_path,
+                                    sleep=_no_sleep)
 
     def test_429_failure_is_retried_and_succeeds(self, tmp_path):
         o = self._orch(tmp_path)

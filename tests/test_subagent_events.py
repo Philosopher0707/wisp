@@ -17,7 +17,8 @@ from wisp.core.events import EventType, subagent
 from wisp.multi_agent.task import EventKind, OrchestratorEvent
 from wisp.tool_executor import ToolExecutor, orchestrator_event_to_agent_event
 from wisp.transport.renderer import render_subagent_status
-from wisp.terminal_width import OutputMode, get_output_mode, set_output_mode
+from wisp.terminal_width import OutputMode, display_width, get_output_mode, set_output_mode
+from wisp.colors import strip_ansi
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -106,6 +107,54 @@ class TestConversion:
         ev = orchestrator_event_to_agent_event(orch)
         assert ev.type == EventType.SUBAGENT
 
+    def test_started_carries_stripped_prompt_and_budget_meta(self):
+        orch = OrchestratorEvent(
+            task_id="fanout-0-coder",
+            event_type=EventKind.TASK_STARTED,
+            payload={
+                "role": "coder",
+                "description": "[Workspace root: /w] Paths are relative...\n\nFix it",
+                "prompt": "[Workspace root: /w] Paths are relative...\n\nFix the bug in a.py",
+                "max_iterations": 12,
+                "timeout_seconds": 120.0,
+            },
+        )
+        ev = orchestrator_event_to_agent_event(orch)
+        assert ev.data["prompt"] == "Fix the bug in a.py"
+        assert ev.data["max_iterations"] == 12
+        assert ev.data["timeout_seconds"] == 120.0
+        assert ev.data["detail"] == "Fix it"
+
+    def test_progress_carries_tool_phase_and_preview(self):
+        call = orchestrator_event_to_agent_event(OrchestratorEvent(
+            task_id="t", event_type=EventKind.TASK_PROGRESS,
+            payload={"role": "coder", "phase": "call", "tool": "read_file",
+                     "args": "filepath=a.py", "progress": "read_file filepath=a.py"},
+        ))
+        assert call.data["kind"] == "task_progress"
+        assert call.data["detail"] == "read_file filepath=a.py"
+        assert call.data["phase"] == "call" and call.data["tool"] == "read_file"
+        assert call.data["args"] == "filepath=a.py"
+
+        res = orchestrator_event_to_agent_event(OrchestratorEvent(
+            task_id="t", event_type=EventKind.TASK_PROGRESS,
+            payload={"role": "coder", "phase": "result", "tool": "read_file",
+                     "ok": True, "preview": "hello", "duration_ms": 12},
+        ))
+        assert res.data["phase"] == "result" and res.data["ok"] is True
+        assert res.data["preview"] == "hello" and res.data["duration_ms"] == 12
+
+    def test_completed_carries_files_output_and_iterations(self):
+        ev = orchestrator_event_to_agent_event(OrchestratorEvent(
+            task_id="t", event_type=EventKind.TASK_COMPLETED,
+            payload={"role": "coder", "elapsed": 4.25, "files_changed": ["a.py", "b.py"],
+                     "output": "done", "iterations_used": 3},
+        ))
+        assert ev.data["detail"] == "4.2s · 2 files"
+        assert ev.data["files_changed"] == ["a.py", "b.py"]
+        assert ev.data["output"] == "done"
+        assert ev.data["iterations_used"] == 3
+
 
 # ═══════════════════════════════════════════════════════════════════
 # Mode-aware rendering
@@ -148,6 +197,158 @@ class TestRendering:
 
     def test_unknown_kind_returns_none(self):
         assert render_subagent_status(subagent(kind="mystery")) is None
+
+
+class TestRichSubagentRendering:
+    """Prompt, live tool activity and result preview render readably."""
+
+    @pytest.fixture(autouse=True)
+    def restore_mode(self):
+        old = get_output_mode()
+        yield
+        set_output_mode(old)
+
+    @staticmethod
+    def _plain(text: str) -> str:
+        return strip_ansi(text or "")
+
+    def test_started_wraps_full_prompt_with_budget_meta(self):
+        set_output_mode(OutputMode.UNICODE)
+        prompt = "Fix the failing test in src/foo.py and explain the root cause clearly"
+        ev = subagent(kind="task_started", name="fanout-0-coder", role="coder",
+                      detail=prompt[:40], prompt=prompt,
+                      max_iterations=12, timeout_seconds=120)
+        out = self._plain(render_subagent_status(ev, width=52))
+        assert out.startswith("\n  🧬")
+        assert "fanout-0-coder" in out and "120s" in out and "max 12 iters" in out
+        assert "prompt:" in out
+        prompt_lines = [line.replace("  │ ", "").strip() for line in out.splitlines()[2:]]
+        joined = " ".join(prompt_lines).replace("prompt: ", "", 1)
+        assert "root cause clearly" in joined
+        for line in out.splitlines():
+            assert display_width(line) <= 52, line
+
+    def test_started_prompt_ascii_and_accessible(self):
+        prompt = "Research the caching strategies used by modern HTTP clients"
+        ev = subagent(kind="task_started", name="n", role="researcher",
+                      detail="Research", prompt=prompt, max_iterations=8,
+                      timeout_seconds=90)
+        set_output_mode(OutputMode.ASCII)
+        ascii_out = self._plain(render_subagent_status(ev, width=48))
+        assert ">" in ascii_out and " | prompt:" in ascii_out
+        assert "max 8 iters" in ascii_out and "90s" in ascii_out
+        for line in ascii_out.splitlines():
+            assert display_width(line) <= 48, line
+
+        set_output_mode(OutputMode.ACCESSIBLE)
+        acc_out = self._plain(render_subagent_status(ev, width=48))
+        assert "[SUBAGENT] Started." in acc_out
+        assert "[SUBAGENT] Prompt:" in acc_out
+        for line in acc_out.splitlines():
+            assert display_width(line) <= 48, line
+
+    def test_progress_call_and_result_lines(self):
+        set_output_mode(OutputMode.UNICODE)
+        call = subagent(kind="task_progress", name="fanout-0-coder", role="coder",
+                        detail="read_file filepath=wisp/colors.py", phase="call",
+                        tool="read_file", args="filepath=wisp/colors.py")
+        out = self._plain(render_subagent_status(call, width=80))
+        assert not out.startswith("\n"), "progress lines stack compactly"
+        assert "→" in out and "read_file" in out and "wisp/colors.py" in out
+        assert display_width(out) <= 80
+
+        narrow = self._plain(render_subagent_status(call, width=50))
+        assert display_width(narrow) <= 50 and "…" in narrow
+
+        ok = subagent(kind="task_progress", name="fanout-0-coder", role="coder",
+                      detail="read_file ok", phase="result", tool="read_file",
+                      ok=True, preview="hello world", duration_ms=12)
+        out = self._plain(render_subagent_status(ok, width=60))
+        assert "✓" in out and "12ms" in out and "hello world" in out
+        assert display_width(out) <= 60
+
+        fail = subagent(kind="task_progress", role="coder", phase="result",
+                        tool="run_bash", ok=False, preview="exit code 1",
+                        duration_ms=250)
+        out = self._plain(render_subagent_status(fail, width=60))
+        assert "✗" in out and "run_bash" in out and "exit code 1" in out
+
+    def test_progress_ascii_accessible_and_clipped(self):
+        set_output_mode(OutputMode.ASCII)
+        ev = subagent(kind="task_progress", role="coder", name="c",
+                      phase="call", tool="read_file",
+                      args="filepath=" + "x" * 100)
+        out = self._plain(render_subagent_status(ev, width=50))
+        assert "->" in out and "..." in out
+        assert display_width(out) <= 50
+
+        set_output_mode(OutputMode.ACCESSIBLE)
+        ev = subagent(kind="task_progress", role="coder", name="c",
+                      phase="result", tool="read_file", ok=True,
+                      preview="content", duration_ms=12)
+        out = self._plain(render_subagent_status(ev, width=50))
+        assert "[SUBAGENT]" in out and "Tool read_file" in out
+        assert display_width(out) <= 50
+
+    def test_progress_preview_collapses_newlines_to_one_line(self):
+        for mode in (OutputMode.UNICODE, OutputMode.ACCESSIBLE):
+            set_output_mode(mode)
+            ev = subagent(kind="task_progress", name="fanout-0-coder", role="coder",
+                          phase="result", tool="read_file", ok=True,
+                          preview="import pytest\nfrom wisp.parser import parse\n",
+                          duration_ms=12)
+            out = self._plain(render_subagent_status(ev, width=120))
+            assert len(out.splitlines()) == 1, out
+            assert "import pytest from wisp.parser" in out
+            assert display_width(out) <= 120
+
+    def test_completed_shows_files_result_and_iterations(self):
+        set_output_mode(OutputMode.UNICODE)
+        ev = subagent(kind="task_completed", name="fanout-0-coder", role="coder",
+                      detail="4.2s · 2 files",
+                      files_changed=["wisp/a.py", "tests/test_a.py"],
+                      output="Added the guard and a regression test covering empty input",
+                      iterations_used=3)
+        out = self._plain(render_subagent_status(ev, width=60))
+        assert "✓" in out and "3 iters" in out
+        assert "files:" in out and "wisp/a.py" in out and "tests/test_a.py" in out
+        assert "result:" in out and "empty input" in out
+        for line in out.splitlines():
+            assert display_width(line) <= 60, line
+
+        set_output_mode(OutputMode.ACCESSIBLE)
+        acc_out = self._plain(render_subagent_status(ev, width=60))
+        assert "[SUBAGENT] Done." in acc_out and "[SUBAGENT] Files:" in acc_out
+        assert "[SUBAGENT] Result:" in acc_out
+
+    def test_enriched_events_still_silent_in_minimal(self):
+        set_output_mode(OutputMode.MINIMAL)
+        ev = subagent(kind="task_started", role="coder", detail="x",
+                      prompt="the full prompt", max_iterations=4)
+        assert render_subagent_status(ev) == ""
+        prog = subagent(kind="task_progress", role="coder", phase="call",
+                        tool="read_file", args="filepath=a.py")
+        assert render_subagent_status(prog) == ""
+
+    def test_legacy_detail_only_lines_unchanged(self):
+        set_output_mode(OutputMode.UNICODE)
+        assert self._plain(render_subagent_status(
+            subagent(kind="task_started", role="coder", detail="fix tests"))) \
+            == "\n  🧬 [coder] fix tests"
+        assert self._plain(render_subagent_status(
+            subagent(kind="task_completed", role="coder", detail="1.0s"))) \
+            == "\n  ✓ [coder] 1.0s"
+        assert self._plain(render_subagent_status(
+            subagent(kind="task_progress", role="coder", detail="step 1"))) \
+            == "\n  · [coder] step 1"
+
+    def test_failed_long_error_wraps_to_width(self):
+        set_output_mode(OutputMode.UNICODE)
+        ev = subagent(kind="task_failed", role="coder", detail="x" * 90)
+        out = self._plain(render_subagent_status(ev, width=50))
+        assert "✗" in out
+        for line in out.splitlines():
+            assert display_width(line) <= 50, line
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -292,7 +493,13 @@ class TestSpawnCommandWiring:
                 received.append(contract)
                 if contract.progress_callback is not None:
                     contract.progress_callback(
-                        OrchestratorEvent("spawn", EventKind.TASK_STARTED, {"role": "generalist"})
+                        OrchestratorEvent("spawn", EventKind.TASK_STARTED, {
+                            "role": "generalist",
+                            "description": "write a haiku about queues",
+                            "prompt": "write a haiku about queues",
+                            "max_iterations": 15,
+                            "timeout_seconds": 120,
+                        })
                     )
                 return SimpleNamespace(
                     success=True, timed_out=False, elapsed_seconds=0.4,
@@ -309,4 +516,5 @@ class TestSpawnCommandWiring:
             "/spawn must wire a progress callback onto the contract"
         )
         assert "🧬" in out or "[SUBAGENT]" in out or "Started" in out, out
+        assert "prompt:" in out and "write a haiku about queues" in out, out
         assert "all done" in out

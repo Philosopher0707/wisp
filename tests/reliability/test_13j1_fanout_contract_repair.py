@@ -455,7 +455,10 @@ class TestPerf:
     def test_validation_latency(self):
         import timeit
         args = _fanout_args(4)
-        t = timeit.timeit(lambda: _verr(args), number=200)
+        # Construct the core once: this test measures validation latency, not
+        # WispConfig's git/config discovery.
+        core = _mk_core(_MockProvider([]), _mk_config("/tmp"))
+        t = timeit.timeit(lambda: core._validate_tool_args("fanout", args), number=200)
         assert t < 5.0
         print(f"\nvalidation {t/200*1000:.2f}ms/call")
 

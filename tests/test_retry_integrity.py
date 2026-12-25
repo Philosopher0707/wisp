@@ -20,13 +20,17 @@ from wisp.multi_agent.task import (MAX_SUBAGENT_RETRIES, SubagentContract,
                                    SubagentResult)
 
 
+async def _no_sleep(_seconds: float) -> None:
+    return None
+
+
 def _orch():
     agent = MagicMock()
     agent.config.model = "test-model"
     agent.config.workspace = "/tmp"
     agent.config.subagent_pool_size = 4
     agent.config.max_subagent_depth = 4
-    return SubagentOrchestrator(parent_agent=agent)
+    return SubagentOrchestrator(parent_agent=agent, sleep=_no_sleep)
 
 
 def _contract(**kw):

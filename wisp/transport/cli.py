@@ -255,8 +255,22 @@ def _term_width() -> int:
 
 
 
+_SPAWN_ENVELOPE_KEYS = frozenset({
+    "ok", "summary", "files", "error", "evidence", "tool_results", "note",
+    "claimed_but_not_seen", "flags", "elapsed_seconds", "role", "agent_id",
+})
+
+
+def _one_line(text: Any, limit: int) -> str:
+    """Collapse whitespace and cap a display fragment at ``limit`` characters."""
+    body = " ".join(str(text or "").split())
+    return body[: limit - 1] + "…" if len(body) > limit else body
+
+
 def _render_fanout_digest(agg: dict) -> str:
     """One honest line per child instead of the raw envelope."""
+    if isinstance(agg.get("data"), dict):
+        agg = agg["data"]
     results = agg.get("results", [])
     ok_n = sum(1 for r in results if r.get("ok"))
     try:
@@ -270,13 +284,23 @@ def _render_fanout_digest(agg: dict) -> str:
         header += f" · {total:.1f}s"
     lines = [header]
     for r in results:
-        task = str(r.get("task", ""))[:56]
+        prompt = r.get("prompt") or r.get("task") or "subagent"
+        elapsed = r.get("elapsed_seconds")
+        meta: list[str] = []
+        if isinstance(elapsed, (int, float)):
+            meta.append(f"{elapsed}s")
         if r.get("ok"):
-            elapsed = r.get("elapsed_seconds", "?")
-            lines.append(f"{ok_m} {task} · {elapsed}s")
+            files = r.get("files") or []
+            if isinstance(files, list) and files:
+                meta.append(f"{len(files)} file{'s' if len(files) != 1 else ''}")
+            summary = _one_line(r.get("summary", ""), 140)
+            tail = f" — {summary}" if summary else ""
+            mark = ok_m
         else:
-            err = str(r.get("error") or "failed")[:72]
-            lines.append(f"{fail_m} {task} · {err}")
+            tail = f" — {_one_line(r.get('error') or 'failed', 160)}"
+            mark = fail_m
+        meta_text = f" · {' · '.join(meta)}" if meta else ""
+        lines.append(f"{mark} {_one_line(prompt, 64)}{meta_text}{tail}")
     return "\n".join(lines)
 
 
@@ -311,6 +335,44 @@ def _render_background_launch(agg: dict) -> str:
     return "\n".join(lines)
 
 
+def _render_structured_tool_data(payload: dict) -> str | None:
+    """Digest a known structured tool payload (fanout/spawn/background), or None.
+
+    Accepts both the outer tool envelope ({status, tool, data: {...}}) and
+    the inner data dict, because events arrive either way (a JSON string
+    envelope from the provider path, a parsed dict for the same tools).
+    """
+    data = payload.get("data")
+    candidate = data if isinstance(data, dict) else payload
+    if candidate.get("mode") == "background" and isinstance(candidate.get("agents"), list):
+        return _render_background_launch(candidate) or None
+    results = candidate.get("results")
+    if (
+        isinstance(results, list)
+        and results
+        and all(isinstance(r, dict) for r in results)
+    ):
+        return _render_fanout_digest(candidate)
+    # spawn/spawn_background wrap their result as {ok, summary, files, ...};
+    # unwrap it so users read the summary, not keys.
+    if (
+        "summary" in candidate
+        and "ok" in candidate
+        and set(candidate) <= _SPAWN_ENVELOPE_KEYS
+    ):
+        parts = [str(candidate.get("summary") or "")]
+        files = candidate.get("files") or []
+        if isinstance(files, list) and files:
+            shown = ", ".join(str(f) for f in files[:4])
+            more = f" +{len(files) - 4}" if len(files) > 4 else ""
+            parts.append(f"Files: {shown}{more}")
+        err = candidate.get("error")
+        if err:
+            parts.append(f"error: {err}")
+        return "\n".join(p for p in parts if p) or None
+    return None
+
+
 def _coerce_tool_data(value: Any) -> str:
     """Coerce a tool result value to a display string."""
     if value is None:
@@ -318,57 +380,21 @@ def _coerce_tool_data(value: Any) -> str:
     if isinstance(value, str):
         # Fanout/spawn_parallel aggregates carry a per-child result list;
         # a digest line per child beats a raw JSON dump (+53 lines live).
-        stripped_agg = value.strip()
-        if stripped_agg.startswith("{") and stripped_agg.endswith("}"):
-            try:
-                agg = json.loads(stripped_agg)
-            except (json.JSONDecodeError, ValueError):
-                agg = None
-            if isinstance(agg, dict):
-                candidate = (
-                    agg.get("data")
-                    if isinstance(agg.get("data"), dict)
-                    else agg
-                )
-                if (
-                    candidate.get("mode") == "background"
-                    and isinstance(candidate.get("agents"), list)
-                ):
-                    rendered = _render_background_launch(candidate)
-                    if rendered:
-                        return rendered
-            if (
-                isinstance(agg, dict)
-                and isinstance(agg.get("results"), list)
-                and agg.get("results")
-                and all(isinstance(r, dict) for r in agg["results"])
-            ):
-                return _render_fanout_digest(agg)
-        # spawn/fanout wrap their result as a JSON string with a known
-        # envelope shape; unwrap it so users read the summary, not keys.
         stripped = value.strip()
         if stripped.startswith("{") and stripped.endswith("}"):
             try:
-                inner = json.loads(stripped)
+                parsed = json.loads(stripped)
             except (json.JSONDecodeError, ValueError):
                 return value
-            if (
-                isinstance(inner, dict)
-                and "summary" in inner
-                and set(inner) <= {"ok", "summary", "files", "error"}
-            ):
-                parts = [str(inner.get("summary") or "")]
-                files = inner.get("files") or []
-                if files:
-                    shown = ", ".join(str(f) for f in files[:4])
-                    more = f" +{len(files) - 4}" if len(files) > 4 else ""
-                    parts.append(f"Files: {shown}{more}")
-                err = inner.get("error")
-                if err:
-                    parts.append(f"error: {err}")
-                text = "\n".join(p for p in parts if p)
-                return text or value
+            if isinstance(parsed, dict):
+                rendered = _render_structured_tool_data(parsed)
+                if rendered:
+                    return rendered
         return value
+    if isinstance(value, dict):
+        rendered = _render_structured_tool_data(value)
+        if rendered:
+            return rendered
     if isinstance(value, (dict, list)):
         try:
             return json.dumps(value, indent=2, ensure_ascii=False)
@@ -792,6 +818,38 @@ class CLITransport(Transport):
             return None
         return prompt
 
+    def auto_approval_verdict(self, tool_call: dict) -> bool | None:
+        """The verdict `approve()` reaches without prompting, or None when it needs the person.
+
+        Same conditions and order as `approve()`. A subagent relay consults
+        this before counting a request or writing its "is asking" chrome, so
+        a session policy that already answers neither consumes the child's
+        prompt budget nor announces a prompt that will never appear.
+        """
+        tool_name = tool_call.get("name", "unknown")
+        # Autonomous mode: auto-approve without prompt (Cursor-like).
+        # Dangerous commands are denied by the executor's danger gate,
+        # which runs unconditionally before any approval request — so by
+        # the time approve() is consulted, nothing dangerous can arrive.
+        # The transport therefore owns no danger semantics (F9: no
+        # tool-layer imports here).
+        _cfg = getattr(self, "config", None)
+        if _cfg is not None and bool(getattr(_cfg, "autonomous", False)):
+            return True
+        state = getattr(self, "_approval_state", None)
+        if state is None:
+            return None
+        # Non-interactive / piped input = auto-deny unless session policy is auto
+        if getattr(self, "_force_approval_mode", False) or state.session_policy is SessionPolicy.AUTO:
+            return state.session_policy is SessionPolicy.AUTO
+        if state.session_policy is SessionPolicy.BLOCK:
+            return False
+        if tool_name in state.allowed_tools:
+            return True
+        if tool_name in state.denied_tools:
+            return False
+        return None
+
     async def approve(self, tool_call: dict) -> bool:
         """Interactive approval with session-level per-tool memory and structured diff preview.
 
@@ -811,30 +869,9 @@ class CLITransport(Transport):
         tool_name = tool_call.get("name", "unknown")
         args_map = redact_sensitive_tool_args(tool_call.get("arguments", {}))
 
-        # Autonomous mode: auto-approve without prompt (Cursor-like).
-        # Dangerous commands are denied by the executor's danger gate,
-        # which runs unconditionally before any approval request — so by
-        # the time approve() is consulted, nothing dangerous can arrive.
-        # The transport therefore owns no danger semantics (F9: no
-        # tool-layer imports here).
-        _cfg = getattr(self, "config", None)
-        if _cfg is not None and bool(getattr(_cfg, "autonomous", False)):
-            return True
-
-        # Non-interactive / piped input = auto-deny unless session policy is auto
-        if self._force_approval_mode or self._approval_state.session_policy is SessionPolicy.AUTO:
-            if self._approval_state.session_policy == SessionPolicy.AUTO:
-                return True
-            # Blocked in non-interactive mode
-            return False
-
-        # Check session state first
-        if self._approval_state.session_policy == SessionPolicy.BLOCK:
-            return False
-        if tool_name in self._approval_state.allowed_tools:
-            return True
-        if tool_name in self._approval_state.denied_tools:
-            return False
+        verdict = self.auto_approval_verdict(tool_call)
+        if verdict is not None:
+            return verdict
 
         # Stop spinner so its background thread doesn't overwrite the
         # approval prompt with \r frames while waiting for input().

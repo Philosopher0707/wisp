@@ -96,14 +96,14 @@ class TestMCPManager:
         manager = MCPManager(str(tmp_path))
         assert manager.get_all_tools() == []
 
-    def test_shutdown_cleanup(self, tmp_path):
+    def test_shutdown_cleanup(self, isolated_wisp_env, tmp_path):
         """Shutdown cleans up without errors."""
         manager = MCPManager(str(tmp_path))
         manager.initialize()
         manager.shutdown()
         assert len(manager.servers) == 0
 
-    def test_call_unknown_tool_raises(self, tmp_path):
+    def test_call_unknown_tool_raises(self, isolated_wisp_env, tmp_path):
         """Calling an unknown tool raises ValueError."""
         manager = MCPManager(str(tmp_path))
         manager.initialize()

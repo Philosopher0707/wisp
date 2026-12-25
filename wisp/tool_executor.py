@@ -118,9 +118,18 @@ def orchestrator_event_to_agent_event(orch_ev: Any) -> AgentEvent:
     role = str(p.get("role", ""))
 
     if kind == "task_started":
-        raw = _strip_workspace_preamble(str(p.get("description", "")))
+        raw = _strip_workspace_preamble(str(p.get("description", "") or p.get("prompt", "")))
         body = " ".join(raw.split())
         detail = body[:100] + ("…" if len(body) > 100 else "")
+    elif kind == "task_progress":
+        progress = str(p.get("progress", "") or "")
+        if not progress:
+            tool = str(p.get("tool", "") or "")
+            if p.get("phase") == "result":
+                progress = f"{tool} {'ok' if p.get('ok', True) else 'failed'}".strip()
+            elif tool:
+                progress = f"{tool} {p.get('args', '')}".strip()
+        detail = " ".join(progress.split())[:200]
     elif kind == "task_completed":
         try:
             detail = f"{float(p.get('elapsed', 0)):.1f}s"
@@ -145,6 +154,37 @@ def orchestrator_event_to_agent_event(orch_ev: Any) -> AgentEvent:
         extras["elapsed"] = p["elapsed"]
     if p.get("error"):
         extras["error"] = str(p["error"])
+    if kind == "task_started":
+        prompt = _strip_workspace_preamble(str(p.get("prompt", "") or "")).strip()
+        if prompt:
+            extras["prompt"] = prompt[:4000]
+        if isinstance(p.get("max_iterations"), int) and p["max_iterations"] > 0:
+            extras["max_iterations"] = p["max_iterations"]
+        if isinstance(p.get("timeout_seconds"), (int, float)) and p["timeout_seconds"] > 0:
+            extras["timeout_seconds"] = float(p["timeout_seconds"])
+    elif kind == "task_progress":
+        for key in ("phase", "tool", "args", "preview"):
+            if isinstance(p.get(key), str) and p[key]:
+                extras[key] = p[key]
+        if isinstance(p.get("ok"), bool):
+            extras["ok"] = p["ok"]
+        if isinstance(p.get("duration_ms"), (int, float)):
+            extras["duration_ms"] = p["duration_ms"]
+    elif kind == "task_completed":
+        files = p.get("files_changed")
+        if isinstance(files, list) and files:
+            extras["files_changed"] = [str(f) for f in files]
+        output = p.get("output")
+        if isinstance(output, str) and output.strip():
+            extras["output"] = output[:2000]
+        if isinstance(p.get("iterations_used"), int):
+            extras["iterations_used"] = p["iterations_used"]
+    elif kind == "task_retry":
+        attempt = p.get("retry", p.get("attempt"))
+        if isinstance(attempt, int):
+            extras["retry"] = attempt
+        if isinstance(p.get("backoff_seconds"), (int, float)):
+            extras["backoff_seconds"] = float(p["backoff_seconds"])
     return _subagent_event(kind=kind, name=name, role=role, detail=detail, **extras)
 
 # The default write-tool set now lives in core; this is the same set object, kept under its old name for callers and tests.
@@ -2277,9 +2317,15 @@ class ToolExecutor:
             }, ensure_ascii=False)
 
         result_items = []
+        contracts_by_name = {c.name: c for c in contracts}
         for r in results:
+            contract = contracts_by_name.get(r.task_id)
+            prompt = ""
+            if contract is not None:
+                prompt = _strip_workspace_preamble(str(contract.task or "")).strip()
             result_items.append({
                 "task": r.task_id,
+                "prompt": prompt[:2000],
                 "ok": r.success,
                 "summary": r.output[:2000] if r.output else "",
                 "files": r.files_changed or [],

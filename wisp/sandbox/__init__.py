@@ -14,6 +14,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 from functools import lru_cache
 from typing import Any, Mapping
 from uuid import uuid4
@@ -253,17 +254,17 @@ def docker_run_args(container_name: str, workspace: str, image: str,
 #: loop could never close, and the model read "command not found" as a failure of its own change
 #: rather than of the environment it was handed.
 #:
-#: ``python:3.12-slim`` carries pip and bash and satisfies the project's ``requires-python``. It is
-#: pinned to the **same minor as the project's own interpreter**: the prompt advertises a Python
-#: version, and a sandbox on a different one makes that statement false for the environment
-#: ``run_bash`` actually executes in. Override with ``WISP_SANDBOX_IMAGE`` when a project needs a
-#: different toolchain.
+#: ``python:<major>.<minor>-slim`` for the running interpreter carries pip and bash and matches the
+#: project's ``requires-python``. It is pinned to the **same minor as the project's own interpreter**:
+#: the prompt advertises a Python version, and a sandbox on a different one makes that statement false
+#: for the environment ``run_bash`` actually executes in. Override with ``WISP_SANDBOX_IMAGE`` when a
+#: project needs a different toolchain.
 #:
 #: ``docker/wisp-sandbox.Dockerfile`` builds ``wisp-sandbox:latest`` with Python, pytest, git,
 #: Node/npm, curl, ripgrep and build tools. When that image is present locally it is preferred
 #: over the bare Python base, so a workspace's Node/Go/Rust tests and in-sandbox git work without
 #: the operator naming an image. Unset and not built: the pinned Python base, fail-safe.
-_DEFAULT_SANDBOX_IMAGE = "python:3.12-slim"
+_DEFAULT_SANDBOX_IMAGE = f"python:{sys.version_info.major}.{sys.version_info.minor}-slim"
 _PREFERRED_SANDBOX_IMAGE = "wisp-sandbox:latest"
 
 

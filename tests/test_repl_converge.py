@@ -119,14 +119,16 @@ class Runner:
 
 
 @pytest.fixture(autouse=True)
-def the_probe_runs_the_interpreter_this_test_runs(monkeypatch):
+def the_probe_runs_the_interpreter_this_test_runs(monkeypatch, tmp_path_factory):
     """The harness runs the project's own command (`python -m pytest ...`) through PATH. On a machine where the first `python` is another environment, the probe cannot
-    import pytest's plugins and the loop (correctly) concludes it cannot prove anything. These tests are about the loop, so they pin the interpreter; which interpreter
-    a project's check should use is the open 'interpreter-level harness' item."""
+    import pytest's plugins and the loop (correctly) concludes it cannot prove anything. These tests are about the loop, so they pin the interpreter behind a `python`
+    shim on PATH; which interpreter a project's check should use is the open 'interpreter-level harness' item."""
     import os
     import sys
 
-    monkeypatch.setenv("PATH", os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", ""))
+    bindir = tmp_path_factory.mktemp("python-bin")
+    (bindir / "python").symlink_to(sys.executable)
+    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ.get("PATH", ""))
 
 
 @pytest.fixture

@@ -91,8 +91,10 @@ class TestSystemPromptToolSync:
         extensions.tools.return_value = [ext_schema]
         core = WispAgentCore(extensions=extensions)
         block = core._build_tools_block()
-        assert "- ext_demo_tool:" in block
+        assert block.count("- ext_demo_tool:") == 1
         assert "provided by plugins/MCP servers" in block
+        assert "1 tool(s) in the list above" in block
+        assert "additional tool(s)" not in block
 
 
 class TestTheToolsHeadingIsDeclaredOnce:

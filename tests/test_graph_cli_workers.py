@@ -59,7 +59,9 @@ def test_from_the_shell_the_terminals_subagent_approver_is_the_one_wired(monkeyp
     class FakeRoot:
         def __init__(self, config):
             self.runtime = object()
-            self.subagent_orchestrator = SimpleNamespace(set_approval_handler=given.append)
+            self.subagent_orchestrator = SimpleNamespace(
+                set_approval_handler=lambda handler, auto_verdict=None: given.append((handler, auto_verdict))
+            )
             self.background_agents = None
 
         def start(self):
@@ -78,12 +80,17 @@ def test_from_the_shell_the_terminals_subagent_approver_is_the_one_wired(monkeyp
         async def approve_for_subagent(self, tool_call):
             return True
 
+        def auto_approval_verdict(self, tool_call):
+            return None
+
     monkeypatch.setattr(composition, "CompositionRoot", FakeRoot)
     monkeypatch.setattr(transport_cli, "CLITransport", FakeTransport)
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
     with _workers(None, ".", "", ""):
         pass
-    assert len(given) == 1 and given[0].__name__ == "approve_for_subagent"
+    assert len(given) == 1
+    assert given[0][0].__name__ == "approve_for_subagent"
+    assert given[0][1].__name__ == "auto_approval_verdict"
 
 
 def test_without_a_terminal_the_workers_get_no_approver(monkeypatch):

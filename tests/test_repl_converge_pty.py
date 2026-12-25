@@ -27,6 +27,13 @@ REPO = str(Path(__file__).resolve().parents[1])
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a pty")
 
 
+@pytest.fixture(autouse=True)
+def _python_on_path(monkeypatch, tmp_path_factory):
+    bindir = tmp_path_factory.mktemp("python-bin")
+    (bindir / "python").symlink_to(sys.executable)
+    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ.get("PATH", ""))
+
+
 class Repl:
     def __init__(self, ws: Path, extra_env: dict[str, str] | None = None):
         home = ws / "home"

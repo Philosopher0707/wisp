@@ -54,6 +54,18 @@ class OutagePolicy(StrEnum):
     FAIL_OPEN = "fail_open"
 
 
+class OnDuplicate(StrEnum):
+    """What a caller does when another holds the key (`IN_PROGRESS`, row 2).
+
+    `CONFLICT` is the default: a duplicate side effect must not run. `RUN` is an
+    explicit opt-in for a caller whose effect is a harmless memo write rather than
+    a side effect (e.g. recording an already-completed result).
+    """
+
+    CONFLICT = "conflict"
+    RUN = "run"
+
+
 class IdempotencyError(RuntimeError):
     """Base for this module's failures. `code` is what a caller branches on."""
 
@@ -188,18 +200,27 @@ class InMemoryStore:
     the process — the guard cannot check that, and does not pretend to.
     """
 
-    def __init__(self, clock: Clock | None = None) -> None:
+    def __init__(self, clock: Clock | None = None,
+                 max_records: int | None = None) -> None:
+        if max_records is not None and max_records < 1:
+            raise ValueError("max_records must be >= 1")
         # A clock, never a direct wall-clock read: `started_at` is a fact about the
         # run, and a fact read from the host's clock differs between a run and its
         # replay. See `wisp/runtime/clock.py`.
         self._clock: Clock = clock if clock is not None else SystemClock()
         self._records: dict[str, Record] = {}
         self._by_fingerprint: dict[str, str] = {}
+        self._max_records = max_records
 
     def begin(self, key: str, fingerprint: str) -> tuple[Record, bool]:
         existing = self._records.get(key)
         if existing is not None:
             return existing, False
+        if self._max_records is not None and len(self._records) >= self._max_records:
+            oldest_key, oldest = next(iter(self._records.items()))
+            del self._records[oldest_key]
+            if self._by_fingerprint.get(oldest.fingerprint) == oldest_key:
+                del self._by_fingerprint[oldest.fingerprint]
         record = Record(key=key, fingerprint=fingerprint,
                         state=RecordState.IN_PROGRESS, started_at=self._clock.now())
         self._records[key] = record
@@ -288,7 +309,8 @@ class IdempotencyGuard:
     def __init__(self, store: Store, *, on_outage: OutagePolicy,
                  redact: Callable[[Any], Any] | None = None,
                  poll_after_s: float | None = None,
-                 clock: Clock | None = None) -> None:
+                 clock: Clock | None = None,
+                 on_duplicate: OnDuplicate = OnDuplicate.CONFLICT) -> None:
         # `on_outage` is required and has NO default: row 4 has no safe answer, so
         # the choice must be made by the domain that bears the cost.
         if not isinstance(on_outage, OutagePolicy):
@@ -298,8 +320,12 @@ class IdempotencyGuard:
                 "allows a duplicate side effect, and only the domain knows which it "
                 "can afford."
             )
+        if not isinstance(on_duplicate, OnDuplicate):
+            raise IdempotencyError(
+                f"on_duplicate must be an OnDuplicate, got {on_duplicate!r}.")
         self._store = store
         self._on_outage = on_outage
+        self._on_duplicate = on_duplicate
         self._redact = redact
         self._poll_after_s = poll_after_s
         self._clock: Clock = clock if clock is not None else SystemClock()
@@ -307,6 +333,14 @@ class IdempotencyGuard:
     @property
     def on_outage(self) -> OutagePolicy:
         return self._on_outage
+
+    def find(self, fingerprint: str) -> Record | None:
+        """Read the record under `fingerprint` without running or writing anything.
+
+        The read half for a caller that already holds the result (a memo) and only
+        needs to know whether it was completed under this request.
+        """
+        return self._store.find_by_fingerprint(fingerprint)
 
     def run(self, key: str, fingerprint: str, effect: Callable[[str], Any], *,
             poll_url: str = "") -> GuardResult:
@@ -365,15 +399,19 @@ class IdempotencyGuard:
             # there is nothing to poll, and "pending" would be a status with no
             # handle: the caller could never learn the outcome. So the async shape
             # is opt-in, and the safe default is the conflict.
-            if poll_url:
-                return GuardResult(Outcome.PENDING, replace(record, poll_url=poll_url))
-            return GuardResult(Outcome.CONFLICT, record)
-
-        # We won the race. Tripwire for row 5: has this exact request already run
-        # under a different key? If so the caller is minting keys per attempt.
-        seen = self._store.find_by_fingerprint(fingerprint)
-        if seen is not None and seen.key != key:
-            raise UnstableKey(fingerprint, first_key=seen.key, second_key=key)
+            #
+            # `OnDuplicate.RUN` is the second opt-in: for a caller whose effect is
+            # a harmless memo write, running it and finishing the record is safe.
+            if self._on_duplicate is OnDuplicate.CONFLICT:
+                if poll_url:
+                    return GuardResult(Outcome.PENDING, replace(record, poll_url=poll_url))
+                return GuardResult(Outcome.CONFLICT, record)
+        else:
+            # We won the race. Tripwire for row 5: has this exact request already
+            # run under a different key? If so the caller is minting keys per attempt.
+            seen = self._store.find_by_fingerprint(fingerprint)
+            if seen is not None and seen.key != key:
+                raise UnstableKey(fingerprint, first_key=seen.key, second_key=key)
 
         try:
             result = effect(key)
@@ -409,7 +447,7 @@ class IdempotencyGuard:
 
 
 __all__ = [
-    "RecordState", "OutagePolicy", "IdempotencyError", "KeyReuse", "UnstableKey",
+    "RecordState", "OutagePolicy", "OnDuplicate", "IdempotencyError", "KeyReuse", "UnstableKey",
     "StoreUnavailable", "Outcome", "Record", "GuardResult", "Store", "InMemoryStore",
     "IdempotencyGuard", "key_for", "SqliteStore",
 ]

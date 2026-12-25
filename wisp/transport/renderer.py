@@ -432,47 +432,175 @@ def render_provider_status(event: AgentEvent, width: int = 80) -> Optional[str]:
     return None
 
 
+def _subagent_lines(text: str, width: int, prefix: str, cont: str) -> list[str]:
+    """Wrap text to display width under a hanging indent (plain lines)."""
+    available = max(16, width - max(display_width(prefix), display_width(cont)))
+    out: list[str] = []
+    for para in str(text).strip("\n").split("\n"):
+        clean = " ".join(para.split())
+        if not clean:
+            continue
+        for segment in wrap_text_wide(clean, available) or [""]:
+            lead = prefix if not out else cont
+            out.append((lead + segment).rstrip())
+    return out or [prefix.rstrip()]
+
+
+def _subagent_fit(prefix: str, text: str, width: int, suffix: str = "…") -> str:
+    """One display line clipped to terminal width."""
+    return truncate(f"{prefix}{text}", max(24, width), suffix=suffix)
+
+
 def render_subagent_status(event: AgentEvent, width: int = 80) -> Optional[str]:
     """Render a subagent lifecycle update from the orchestrator.
 
-    task_started announces the child, task_completed confirms with elapsed
-    time, task_failed/task_retry warn. Minimal mode returns empty — the
-    final tool_result already carries the full outcome for the transcript.
+    task_started announces the child and, when the event carries it, wraps
+    the full prompt it was given; task_progress shows each tool call/result
+    live; task_completed confirms elapsed time, files, iteration count and
+    a result preview; task_failed/task_retry warn. Minimal mode returns
+    empty — the final tool_result already carries the full outcome.
     """
-    kind = str(event.data.get("kind", ""))
-    role = str(event.data.get("role", "")).strip()
-    name = str(event.data.get("name", "")).strip()
-    detail = str(event.data.get("detail", "")).rstrip()
+    data = event.data
+    kind = str(data.get("kind", ""))
+    role = str(data.get("role", "")).strip()
+    name = str(data.get("name", "")).strip()
+    detail = str(data.get("detail", "")).rstrip()
     mode = get_output_mode()
 
     if mode == OutputMode.MINIMAL:
         return ""
 
     who = f"[{role}]" if role else (f"[{name}]" if name else "[subagent]")
+    ident = f"{who} {truncate(name, 32)}" if role and name else who
     body = f"{who} {detail}".rstrip()
+    accessible = mode == OutputMode.ACCESSIBLE
+    unicode_mode = mode == OutputMode.UNICODE
+    bar = "  │ " if unicode_mode else "  | "
+    ellipsis = "…" if unicode_mode or accessible else "..."
 
     if kind == "task_started":
-        if mode == OutputMode.ACCESSIBLE:
-            return dim(f"\n  [SUBAGENT] Started. {body}")
-        marker = "🧬" if mode == OutputMode.UNICODE else ">"
-        return accent(f"\n  {marker} {body}")
+        prompt = str(data.get("prompt", "") or "").strip()
+        if not prompt:
+            if accessible:
+                return dim(f"\n  [SUBAGENT] Started. {body}")
+            marker = "🧬" if unicode_mode else ">"
+            return accent(f"\n  {marker} {body}")
+        meta: list[str] = []
+        timeout = data.get("timeout_seconds")
+        if isinstance(timeout, (int, float)) and timeout > 0:
+            meta.append(f"{timeout:.0f}s")
+        iters = data.get("max_iterations")
+        if isinstance(iters, int) and iters > 0:
+            meta.append(f"max {iters} iters")
+        head = ident + (f" · {' · '.join(meta)}" if meta else "")
+        if accessible:
+            lines = [dim(line) for line in _subagent_lines(
+                head, width, "  [SUBAGENT] Started. ", "  [SUBAGENT]          ")]
+            lines += [dim(line) for line in _subagent_lines(
+                prompt, width, "  [SUBAGENT] Prompt: ", "  [SUBAGENT]         ")]
+            return "\n" + "\n".join(lines)
+        marker = "🧬" if unicode_mode else ">"
+        lines = [accent(line) for line in _subagent_lines(
+            head, width, f"  {marker} ", "    ")]
+        lines += [dim(line) for line in _subagent_lines(
+            prompt, width, bar + "prompt: ", bar + "        ")]
+        return "\n" + "\n".join(lines)
+
     if kind == "task_progress":
-        return dim(f"\n  · {body}")
+        phase = str(data.get("phase", "") or "")
+        tool = str(data.get("tool", "") or "")
+        if phase not in ("call", "result") or not tool:
+            return dim(f"\n  · {body}")
+        if accessible:
+            if phase == "call":
+                text = f"{ident} Tool call. {tool} {data.get('args', '')}".rstrip()
+                return dim(_subagent_fit("  [SUBAGENT] ", text, width, ellipsis))
+            ok = bool(data.get("ok", True))
+            dur = (format_duration(data.get("duration_ms"))
+                   if isinstance(data.get("duration_ms"), (int, float)) else "")
+            preview = " ".join(str(data.get("preview", "") or "").split())
+            text = " ".join(p for p in (
+                f"{ident} Tool {tool}", "" if ok else "(failed)", dur,
+                f"— {preview}" if preview else "") if p)
+            line = _subagent_fit("  [SUBAGENT] ", text, width, ellipsis)
+            return (dim if ok else error)(line)
+        if phase == "call":
+            arrow = "→" if unicode_mode else "->"
+            text = f"{tool} {data.get('args', '')}".rstrip()
+            return dim(_subagent_fit(f"  · {ident} {arrow} ", text, width, ellipsis))
+        ok = bool(data.get("ok", True))
+        mark = ("✓" if unicode_mode else "+") if ok else ("✗" if unicode_mode else "x")
+        dur = (format_duration(data.get("duration_ms"))
+               if isinstance(data.get("duration_ms"), (int, float)) else "")
+        preview = " ".join(str(data.get("preview", "") or "").split())
+        text = " ".join(p for p in (tool, dur, f"— {preview}" if preview else "") if p)
+        line = _subagent_fit(f"  · {ident} {mark} ", text, width, ellipsis)
+        return (dim if ok else error)(line)
+
     if kind == "task_completed":
-        if mode == OutputMode.ACCESSIBLE:
-            return success(f"\n  [SUBAGENT] Done. {body}")
-        check = "✓" if mode == OutputMode.UNICODE else "+"
-        return success(f"\n  {check} {body}")
+        files = data.get("files_changed")
+        files = [str(f) for f in files] if isinstance(files, list) else []
+        output = str(data.get("output", "") or "").strip()
+        iterations = data.get("iterations_used")
+        if not files and not output and not isinstance(iterations, int):
+            if accessible:
+                return success(f"\n  [SUBAGENT] Done. {body}")
+            check = "✓" if unicode_mode else "+"
+            return success(f"\n  {check} {body}")
+        head = f"{ident} {detail}".rstrip()
+        if isinstance(iterations, int) and iterations > 0:
+            head += f" · {iterations} iter{'s' if iterations != 1 else ''}"
+        shown = ""
+        if files:
+            shown = ", ".join(files[:8])
+            if len(files) > 8:
+                shown += f" (+{len(files) - 8} more)"
+        if accessible:
+            lines = [success(line) for line in _subagent_lines(
+                head, width, "  [SUBAGENT] Done. ", "  [SUBAGENT]       ")]
+            if shown:
+                lines += [dim(line) for line in _subagent_lines(
+                    shown, width, "  [SUBAGENT] Files: ", "  [SUBAGENT]        ")]
+            if output:
+                lines += [dim(line) for line in _subagent_lines(
+                    output, width, "  [SUBAGENT] Result: ", "  [SUBAGENT]         ")]
+            return "\n" + "\n".join(lines)
+        check = "✓" if unicode_mode else "+"
+        lines = [success(line) for line in _subagent_lines(
+            head, width, f"  {check} ", "    ")]
+        if shown:
+            lines += [dim(line) for line in _subagent_lines(
+                shown, width, bar + "files: ", bar + "       ")]
+        if output:
+            lines += [dim(line) for line in _subagent_lines(
+                output, width, bar + "result: ", bar + "        ")]
+        return "\n" + "\n".join(lines)
+
     if kind == "task_retry":
-        if mode == OutputMode.ACCESSIBLE:
-            return warning(f"\n  [SUBAGENT] Retrying. {body}")
-        marker = "↻" if mode == OutputMode.UNICODE else "~"
-        return warning(f"\n  {marker} {body}")
+        if accessible:
+            text = f"  [SUBAGENT] Retrying. {body}"
+            if display_width(text) <= width:
+                return warning(f"\n{text}")
+            return "\n" + "\n".join(warning(line) for line in _subagent_lines(
+                body, width, "  [SUBAGENT] Retrying. ", "  [SUBAGENT]           "))
+        marker = "↻" if unicode_mode else "~"
+        if display_width(f"  {marker} {body}") <= width:
+            return warning(f"\n  {marker} {body}")
+        return "\n" + "\n".join(warning(line) for line in _subagent_lines(
+            body, width, f"  {marker} ", "    "))
+
     if kind == "task_failed":
-        if mode == OutputMode.ACCESSIBLE:
-            return error(f"\n  [SUBAGENT] Failed. {body}")
-        cross = "✗" if mode == OutputMode.UNICODE else "x"
-        return error(f"\n  {cross} {body}")
+        if accessible:
+            text = f"  [SUBAGENT] Failed. {body}"
+            if display_width(text) <= width:
+                return error(f"\n{text}")
+            return "\n" + "\n".join(error(line) for line in _subagent_lines(
+                body, width, "  [SUBAGENT] Failed. ", "  [SUBAGENT]         "))
+        cross = "✗" if unicode_mode else "x"
+        if display_width(f"  {cross} {body}") <= width:
+            return error(f"\n  {cross} {body}")
+        return "\n" + "\n".join(error(line) for line in _subagent_lines(
+            body, width, f"  {cross} ", "    "))
 
     return None
 
